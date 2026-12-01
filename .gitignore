@@ -24,6 +24,7 @@ dist/
 # Stale working backups kept only on this machine
 **/* bak*
 **/*.bak
+**/*.before-agp9
 **/*-v1.*
 
 # Trash
@@ -32,4 +33,3 @@ PRODUCT.md
 # Local firmware research (third-party APK and analysis output)
 firmware-research/
 *.apk
-
