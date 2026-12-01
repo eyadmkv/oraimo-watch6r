@@ -11,6 +11,8 @@ bridge/token.txt
 bridge/server.log
 bridge/extension_origin.txt
 bridge/discord_client_id.txt
+bridge/public_secret.txt
+chrome-extension/scripts/local-config.js
 *.log
 
 # Local build output
@@ -21,7 +23,13 @@ dist/
 
 # Stale working backups kept only on this machine
 **/* bak*
+**/*.bak
 **/*-v1.*
 
 # Trash
 PRODUCT.md
+
+# Local firmware research (third-party APK and analysis output)
+firmware-research/
+*.apk
+
