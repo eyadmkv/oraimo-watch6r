@@ -125,6 +125,8 @@ class SnapshotStore:
             "steps": None,
             "steps_source": None,
             "steps_received_at": None,
+            "steps_changed_at": None,
+            "activity_polled_at": None,
             "distance_m": None,
             "distance_received_at": None,
             "calories_kcal": None,
@@ -138,17 +140,36 @@ class SnapshotStore:
             "last_activity_trailing_hex": None,
         }
 
+    def _note_steps(self, steps: int, stamp: dict) -> None:
+        """Record when the step count last *changed* (caller holds the lock).
+
+        ``steps_received_at`` says when we last heard a value; ``steps_changed_at``
+        says when that value last differed, which is what tells "the watch has not
+        updated" apart from "the bridge stopped reading".
+        """
+        previous = self._data["steps"]
+        if previous is not None and steps != previous:
+            self._data["steps_changed_at"] = stamp
+
     def apply_step_count(self, steps: int) -> None:
         stamp = timestamp()
         with self._lock:
+            self._note_steps(steps, stamp)
             self._data["steps"] = steps
             self._data["steps_source"] = "FEA1"
             self._data["steps_received_at"] = stamp
             self._data["last_notification_at"] = stamp
 
-    def apply_live_activity(self, activity: LiveActivity) -> None:
+    def apply_live_activity(self, activity: LiveActivity, *, polled: bool = False) -> None:
+        """Apply a FEE1 reading.
+
+        ``polled=True`` marks a read the bridge asked for (poll or fetch command)
+        rather than a notification the watch pushed, so it does not touch
+        ``last_notification_at``.
+        """
         stamp = timestamp()
         with self._lock:
+            self._note_steps(activity.steps, stamp)
             self._data["steps"] = activity.steps
             self._data["steps_source"] = "FEE1"
             self._data["steps_received_at"] = stamp
@@ -156,7 +177,10 @@ class SnapshotStore:
             self._data["distance_received_at"] = stamp
             self._data["calories_kcal"] = activity.calories_kcal
             self._data["calories_received_at"] = stamp
-            self._data["last_notification_at"] = stamp
+            if polled:
+                self._data["activity_polled_at"] = stamp
+            else:
+                self._data["last_notification_at"] = stamp
             self._data["last_activity_trailing_hex"] = bytes_hex(activity.trailing_bytes)
 
     def apply_heart_rate(self, bpm: int) -> None:
@@ -188,12 +212,13 @@ class CommandStore:
         self._commands: dict[str, dict] = {}
         self._latest_telemetry: dict | None = None
 
-    def create(self, command_type: str) -> dict:
+    def create(self, command_type: str, *, params: dict | None = None) -> dict:
         command_id = str(uuid.uuid4())
         stamp = timestamp()
         command = {
             "command_id": command_id,
             "type": command_type,
+            "params": copy.deepcopy(params or {}),
             "state": "queued",
             "created_at": stamp,
             "updated_at": stamp,
@@ -232,8 +257,12 @@ class CommandStore:
             command["updated_at"] = timestamp()
             command["result"] = copy.deepcopy(result)
             command["error"] = error
-            if state == "succeeded":
+            if state == "succeeded" and command["type"] in ("FETCH_STEPS", "FETCH_HEART_RATE"):
+                # Merge rather than replace: steps and heart-rate fetches each
+                # carry their own fields and their own measured_at stamp, so a
+                # heart-rate fetch must not erase the last steps reading.
                 self._latest_telemetry = {
+                    **(self._latest_telemetry or {}),
                     "command_id": command_id,
                     **copy.deepcopy(result or {}),
                 }
@@ -306,6 +335,8 @@ class DiagnosticsStore:
         self._lock = threading.Lock()
         self._max_events = max_events
         self._notifications: list[dict] = []
+        self._packets: list[dict] = []
+        self._packets_total = 0
         self._connection_events: list[dict] = []
         self._counters = {
             "notifications_total": 0,
@@ -330,6 +361,19 @@ class DiagnosticsStore:
             if len(self._notifications) > self._max_events:
                 del self._notifications[: len(self._notifications) - self._max_events]
 
+    def record_packet(self, uuid: str, payload_hex: str, *, direction: str) -> None:
+        entry = {
+            "received_at": timestamp(),
+            "uuid": uuid,
+            "direction": direction,
+            "payload_hex": payload_hex,
+        }
+        with self._lock:
+            self._packets_total += 1
+            self._packets.append(entry)
+            if len(self._packets) > self._max_events:
+                del self._packets[: len(self._packets) - self._max_events]
+
     def record_decoded(self) -> None:
         with self._lock:
             self._counters["decoded_total"] += 1
@@ -347,6 +391,8 @@ class DiagnosticsStore:
         with self._lock:
             return {
                 "notifications": copy.deepcopy(self._notifications),
+                "packets": copy.deepcopy(self._packets),
+                "packets_total": self._packets_total,
                 "connection_events": copy.deepcopy(self._connection_events),
                 "counters": dict(self._counters),
             }

@@ -16,6 +16,15 @@
       <h1 id="clock-date">—</h1>
       <p id="clock-year" class="bar-sub"></p>
     </div>
+    <form id="search" class="search" role="search" autocomplete="off">
+      <div class="search-field">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        <input id="search-input" class="search-input" type="text" dir="auto" placeholder="Search Google, or type ! for bangs" aria-label="Search" role="combobox" aria-expanded="false" aria-controls="search-list" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        <kbd class="search-key" title="Press / to search" aria-hidden="true">/</kbd>
+        <span id="search-engine" class="search-engine" aria-live="polite">Google</span>
+      </div>
+      <ul id="search-list" class="search-list" role="listbox" aria-label="Bangs" hidden></ul>
+    </form>
     <div class="bar-right">
       <span class="chip" role="status">
         <span id="connection-dot" class="dot dot-off" aria-hidden="true"></span>
@@ -25,6 +34,10 @@
       <button id="reconnect-btn" class="btn" type="button" title="Ask the bridge to rescan and reconnect">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.6L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.6L20 16"/><path d="M20 20v-4h-4"/></svg>
         Reconnect
+      </button>
+      <button id="restart-btn" class="btn" type="button" title="Restart the bridge program. The watch reconnects about 15 to 30 seconds later.">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+        <span id="restart-label">Restart bridge</span>
       </button>
       <button id="settings-btn" class="btn btn-icon" type="button" aria-expanded="false" aria-controls="settings-panel" title="Settings" aria-label="Settings">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9"/><path d="M17 7h3"/><circle cx="15" cy="7" r="2"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="9" cy="17" r="2"/></svg>
@@ -44,6 +57,22 @@
   <div id="banner" class="banner hidden" role="alert"></div>
 
   <main class="bento">
+
+    <section class="tile t-weather" aria-labelledby="wx-h">
+      <div class="wx-place">
+        <h2 id="wx-h">Weather</h2>
+        <span class="meta" id="wx-place">Mallawi, Minya</span>
+      </div>
+      <div class="wx-temp">
+        <span class="num num-md is-empty" id="wx-temp">—</span>
+        <span class="unit">°C</span>
+      </div>
+      <div class="wx-text">
+        <p class="prose" id="wx-text">Loading the forecast…</p>
+        <p class="fine" id="wx-updated"></p>
+      </div>
+      <ul class="wx-days" id="wx-days" aria-label="Forecast"></ul>
+    </section>
 
     <section class="tile t-steps" aria-labelledby="steps-h">
       <div class="tile-head">
@@ -89,6 +118,7 @@
       </div>
       <p class="hr-today" id="hr-today">Today: no readings yet</p>
       <ul class="recent" id="hr-recent" aria-label="Recent live readings"></ul>
+      <p class="fine" id="hr-resting" hidden></p>
     </section>
 
     <section class="tile t-watch" aria-labelledby="watch-h">
@@ -104,6 +134,7 @@
         <span class="num num-md is-empty" id="ov-battery">—</span>
         <span class="meta" id="ov-battery-age"></span>
       </div>
+      <p class="fine" id="batt-trend">Drain estimate needs a few hours of readings.</p>
       <dl class="facts">
         <div><dt>Link</dt><dd id="dv-state">—</dd></div>
         <div><dt>Connected since</dt><dd id="dv-since">—</dd></div>
@@ -136,14 +167,25 @@
     <section class="tile t-recent" aria-labelledby="recent-h">
       <div class="tile-head">
         <h2 id="recent-h">Recent days</h2>
-        <span class="meta">read against the daily goal</span>
+        <span class="meta">from the local archive</span>
+        <div class="seg" id="range-seg" role="group" aria-label="Range">
+          <button type="button" data-range="7" aria-pressed="true">7 days</button>
+          <button type="button" data-range="30" aria-pressed="false">30 days</button>
+        </div>
       </div>
+      <dl class="pair">
+        <div><dt>Goal reached</dt><dd id="sum-goal" class="is-empty">—</dd></div>
+        <div><dt>Streak</dt><dd id="sum-streak" class="is-empty">—</dd></div>
+        <div><dt>Average</dt><dd id="sum-avg" class="is-empty">—</dd></div>
+      </dl>
       <div class="table-scroll">
       <table class="days">
-        <thead><tr><th scope="col">Day</th><th scope="col" class="r">Steps</th><th scope="col" class="r">Distance</th><th scope="col" class="r">Calories</th><th scope="col">Goal</th></tr></thead>
-        <tbody id="history-activity"><tr class="empty"><td colspan="5">No daily activity has been collected yet.</td></tr></tbody>
+        <thead><tr><th scope="col">Day</th><th scope="col" class="r">Steps</th><th scope="col" class="r">Distance</th><th scope="col" class="r">Calories</th><th scope="col" class="r">Resting</th><th scope="col">Goal</th></tr></thead>
+        <tbody id="history-activity"><tr class="empty"><td colspan="6">No daily activity has been collected yet.</td></tr></tbody>
       </table>
       </div>
+      <p class="fine" id="archive-note"></p>
+      <p class="fine">Each finished day is saved in this browser the first time the watch reports it. Resting is derived: the average of the day’s lowest 10% of heart-rate readings, shown only with at least 12 readings.</p>
     </section>
 
     <section class="tile t-sleep" aria-labelledby="sleep-h">
@@ -159,36 +201,207 @@
 
   </main>
 
-  <details class="drawer" id="diag-details">
+  <details class="drawer" id="watch-message-details">
     <summary>
-      <span class="drawer-title">Raw feed</span>
-      <span class="meta" id="diag-counters">connection events and unknown bytes</span>
+      <span class="drawer-title">Watch Messages</span>
+      <span class="meta">Display a notification on the watch</span>
+    </summary>
+
+    <div class="drawer-body">
+      <form id="watch-message-form" class="watch-message-form">
+        <div class="watch-message-fields">
+          <label class="watch-message-label" for="watch-message-icon">
+            Notification icon
+            <select id="watch-message-icon">
+              <option value="1">SMS / Message</option>
+              <option value="8">WhatsApp</option>
+              <option value="6">Instagram</option>
+              <option value="11">Gmail</option>
+              <option value="4">Facebook</option>
+              <option value="5">X / Twitter</option>
+              <option value="2">WeChat</option>
+              <option value="3">QQ</option>
+              <option value="7">Skype</option>
+              <option value="9">LINE</option>
+              <option value="10">KakaoTalk</option>
+              <option value="12">Other / Generic</option>
+              <option value="0">Incoming call</option>
+            </select>
+          </label>
+
+          <label class="watch-message-label" for="watch-message-text">
+            Message
+            <textarea
+              id="watch-message-text"
+              rows="3"
+              maxlength="120"
+              placeholder="Type a message to display on your watch…"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            ></textarea>
+          </label>
+        </div>
+
+        <div class="watch-message-actions">
+          <span id="watch-message-counter" class="meta">0 / 120 characters</span>
+          <button id="watch-message-send" class="btn btn-primary" type="submit" disabled>
+            Send to watch
+          </button>
+        </div>
+
+        <p id="watch-message-status" class="watch-message-status" role="status" aria-live="polite">
+          Messages preserve their original capitalization and spaces. Printable ASCII only. This displays a notification on the watch; it does not message a contact.
+        </p>
+      </form>
+    </div>
+  </details>
+
+  <details class="drawer" id="gatt-details">
+    <summary>
+      <span class="drawer-title">GATT Explorer</span>
+      <span class="meta" id="gatt-count">not inspected</span>
     </summary>
     <div class="drawer-body">
       <div class="drawer-bar">
-        <button id="diag-refresh" class="btn" type="button">Refresh</button>
-        <span class="fine">Unknown bytes are kept exactly as received. Decode errors show their raw payload and are never read as a measurement.</span>
+        <button id="gatt-refresh" class="btn" type="button">Discover services</button>
+        <span id="gatt-status" class="fine" role="status" aria-live="polite">Open this section to inspect the connected watch.</span>
       </div>
-      <div class="drawer-grid">
-        <div>
-          <h3>Connection events</h3>
-          <ul id="diag-connection" class="feed"></ul>
-        </div>
-        <div>
-          <h3>Notifications (FEE1 and FEA1)</h3>
-          <ul id="diag-notifications" class="feed feed-raw"></ul>
-        </div>
+      <div id="gatt-services" class="gatt-services">
+        <p class="fine">The GATT profile has not been loaded.</p>
       </div>
     </div>
   </details>
 
+
+  <details class="drawer" id="diag-details">
+    <summary>
+      <span class="drawer-title">Protocol Lab</span>
+      <span class="meta" id="diag-counters">Waiting for packet capture</span>
+    </summary>
+
+    <div class="drawer-body">
+      <div class="protocol-toolbar">
+        <button id="diag-refresh" class="btn" type="button">Refresh capture</button>
+        <button id="diag-export" class="btn" type="button">Export JSON</button>
+
+        <label class="protocol-control">
+          Characteristic
+          <select id="diag-filter-uuid">
+            <option value="all">All characteristics</option>
+            <option value="0000fee1-0000-1000-8000-00805f9b34fb">FEE1 · Activity</option>
+            <option value="0000fee2-0000-1000-8000-00805f9b34fb">FEE2 · Commands</option>
+            <option value="0000fee3-0000-1000-8000-00805f9b34fb">FEE3 · Protocol events</option>
+            <option value="0000fea1-0000-1000-8000-00805f9b34fb">FEA1 · Steps</option>
+            <option value="00002a37-0000-1000-8000-00805f9b34fb">2A37 · Heart rate</option>
+          </select>
+        </label>
+
+        <label class="protocol-control">
+          Direction
+          <select id="diag-filter-direction">
+            <option value="all">Incoming and outgoing</option>
+            <option value="in">Incoming</option>
+            <option value="out">Outgoing</option>
+          </select>
+        </label>
+
+        <label class="protocol-control protocol-search">
+          Search
+          <input id="diag-search" type="search" placeholder="UUID, command, HEX payload..." autocomplete="off">
+        </label>
+      </div>
+
+      <div class="protocol-layout">
+        <section class="protocol-stream">
+          <div class="protocol-section-head">
+            <h3>Captured packets</h3>
+            <span class="meta" id="diag-visible">0 shown</span>
+          </div>
+          <ul id="diag-packets" class="protocol-packets">
+            <li class="gatt-empty">No packets captured yet.</li>
+          </ul>
+          <p class="fine">Newest packets appear first. Select a packet to inspect its structure.</p>
+        </section>
+
+        <section class="protocol-inspector">
+          <div class="protocol-section-head">
+            <h3>Packet inspector</h3>
+            <span class="meta">Local decoding</span>
+          </div>
+          <div id="diag-packet-detail" class="protocol-detail" aria-live="polite">
+            <p class="gatt-empty">Select a captured packet to inspect it.</p>
+          </div>
+        </section>
+      </div>
+
+      <section class="protocol-registry">
+        <div class="protocol-section-head">
+          <h3>Device capability registry</h3>
+          <span class="meta">Observed GATT profile</span>
+        </div>
+
+        <div class="protocol-capabilities">
+          <div class="protocol-capability">
+            <strong>FEE1</strong>
+            <span>Activity data</span>
+            <span class="protocol-evidence evidence-confirmed">Read / Notify</span>
+          </div>
+          <div class="protocol-capability">
+            <strong>FEE2</strong>
+            <span>Protocol command channel</span>
+            <span class="protocol-evidence evidence-confirmed">Write</span>
+          </div>
+          <div class="protocol-capability">
+            <strong>FEE3</strong>
+            <span>Protocol events and responses</span>
+            <span class="protocol-evidence evidence-confirmed">Notify</span>
+          </div>
+          <div class="protocol-capability">
+            <strong>FEA1</strong>
+            <span>Compact step count</span>
+            <span class="protocol-evidence evidence-confirmed">Read / Notify</span>
+          </div>
+          <div class="protocol-capability">
+            <strong>FEE6</strong>
+            <span>Vendor file-transfer interface</span>
+            <span class="protocol-evidence evidence-unverified">Transfer unverified</span>
+          </div>
+          <div class="protocol-capability">
+            <strong>2A37</strong>
+            <span>Heart-rate measurement</span>
+            <span class="protocol-evidence evidence-confirmed">Notify</span>
+          </div>
+        </div>
+        <p class="fine">Characteristic availability has been observed on your Watch 6R. Individual undocumented operations still require firmware-specific verification.</p>
+      </section>
+
+      <div class="protocol-secondary">
+        <details>
+          <summary>Notifications and decode errors</summary>
+          <ul id="diag-notifications" class="feed feed-raw"></ul>
+        </details>
+        <details>
+          <summary>Connection events</summary>
+          <ul id="diag-connection" class="feed"></ul>
+        </details>
+      </div>
+
+      <p class="fine">Captures are kept in the bridge's rolling in-memory buffer. Export JSON to preserve them across restarts. Packet inspection and local decoding do not transmit commands.</p>
+    </div>
+  </details>
+
   <footer class="foot">
-    <span>Read-only · talks to a bridge on this computer only</span>
+    <span>Read-only · watch data stays on this computer · weather from weatherapi.com</span>
     <span id="bridge-version"></span>
   </footer>
 
 </div>
+<script src="scripts/local-config.js"></script>
 <script src="scripts/bridge-api.js"></script>
+<script src="scripts/search.js"></script>
+<script src="scripts/archive.js"></script>
+<script src="scripts/weather.js"></script>
 <script src="scripts/dashboard.js"></script>
 </body>
 </html>

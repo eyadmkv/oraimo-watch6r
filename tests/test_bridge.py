@@ -176,6 +176,22 @@ class FakeManager:
     def request_reconnect(self):
         self.reconnect_requested = True
 
+    def inspect_gatt(self):
+        return {
+            "services": [{
+                "uuid": "0000180f-0000-1000-8000-00805f9b34fb",
+                "description": "Battery Service",
+                "handle": 1,
+                "characteristics": [{
+                    "uuid": "00002a19-0000-1000-8000-00805f9b34fb",
+                    "description": "Battery Level",
+                    "handle": 3,
+                    "properties": ["read", "notify"],
+                    "descriptors": [],
+                }],
+            }]
+        }
+
     def submit_fetch_steps(self):
         return self.commands.create("FETCH_STEPS")
 
@@ -240,13 +256,24 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["data"]["steps"], 6660)
 
+    def test_gatt_endpoint_shape(self):
+        status, _, body = self.request(
+            "/api/gatt",
+            headers={"X-Oraimo-Token": TOKEN},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        characteristic = body["data"]["services"][0]["characteristics"][0]
+        self.assertEqual(characteristic["uuid"], "00002a19-0000-1000-8000-00805f9b34fb")
+        self.assertEqual(characteristic["properties"], ["read", "notify"])
+
     def test_status_endpoint_shape(self):
         status, _, body = self.request("/api/status", headers={"X-Oraimo-Token": TOKEN})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"])
         self.assertEqual(body["state"], "connected")
         self.assertEqual(body["watch_name"], "oraimo Watch 6R_5947")
-        self.assertEqual(body["bridge_version"], "1.0.0")
+        self.assertEqual(body["bridge_version"], "1.1.0")
 
     def test_history_endpoint_shape(self):
         status, _, body = self.request("/api/history", headers={"X-Oraimo-Token": TOKEN})

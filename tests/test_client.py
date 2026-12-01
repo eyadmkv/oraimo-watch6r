@@ -14,6 +14,22 @@ class FakeBleakClient:
         self.is_connected = False
         self.callbacks = {}
         self.read_calls = []
+        self.writes = []
+        descriptor = type("Descriptor", (), {"uuid": "00002902-0000-1000-8000-00805f9b34fb", "handle": 4})()
+        characteristic = type("Characteristic", (), {
+            "uuid": "00002a19-0000-1000-8000-00805f9b34fb",
+            "description": "Battery Level",
+            "handle": 3,
+            "properties": ["read", "notify"],
+            "descriptors": [descriptor],
+        })()
+        service = type("Service", (), {
+            "uuid": "0000180f-0000-1000-8000-00805f9b34fb",
+            "description": "Battery Service",
+            "handle": 1,
+            "characteristics": [characteristic],
+        })()
+        self.services = [service]
 
     async def connect(self):
         self.is_connected = True
@@ -30,7 +46,10 @@ class FakeBleakClient:
     async def write_gatt_char(self, uuid, data, response=False):
         if uuid != FEE2:
             return
+        self.writes.append((uuid, bytes(data), response))
         request = parse_packet(bytes(data))
+        if request.command == 0x41:
+            return
         if request.command == 38:
             payload = bytes.fromhex("40 1F 00 00")
         elif request.command == 53:
@@ -59,6 +78,28 @@ class FakeBleakClient:
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_inspect_gatt_returns_services_and_characteristics(self):
+        watch = WatchClient("fake-address", client_factory=FakeBleakClient)
+        await watch.connect(verify=False)
+        profile = await watch.inspect_gatt()
+
+        self.assertEqual(len(profile["services"]), 1)
+        service = profile["services"][0]
+        self.assertEqual(service["uuid"], "0000180f-0000-1000-8000-00805f9b34fb")
+        characteristic = service["characteristics"][0]
+        self.assertEqual(characteristic["properties"], ["read", "notify"])
+        self.assertEqual(
+            characteristic["descriptors"][0]["uuid"],
+            "00002902-0000-1000-8000-00805f9b34fb",
+        )
+        self.assertEqual(watch._client.read_calls, [])
+        await watch.disconnect()
+
+    async def test_inspect_gatt_requires_connection(self):
+        watch = WatchClient("fake-address", client_factory=FakeBleakClient)
+        with self.assertRaises(WatchNotConnectedError):
+            await watch.inspect_gatt()
+
     async def test_connect_and_activity_read_do_not_require_fee3(self):
         class NoFee3Client(FakeBleakClient):
             async def start_notify(self, uuid, callback):
@@ -147,3 +188,60 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MessageWriteTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.watch = WatchClient("fake-address", client_factory=FakeBleakClient)
+        await self.watch.connect(verify=False)
+
+    async def asyncTearDown(self):
+        await self.watch.disconnect()
+
+    async def test_sms_message_packet_matches_observed_example(self):
+        await self.watch.send_message("Hi", icon_type=0x01)
+
+        client = self.watch._client
+        self.assertEqual(
+            client.writes[-1],
+            (FEE2, bytes.fromhex("FE EA 20 08 41 01 48 69"), False),
+        )
+
+    async def test_whatsapp_message_packet(self):
+        await self.watch.send_message("Hi", icon_type=0x08)
+
+        client = self.watch._client
+        self.assertEqual(
+            client.writes[-1][1],
+            bytes.fromhex("FE EA 20 08 41 08 48 69"),
+        )
+
+    async def test_message_preserves_spaces_and_case(self):
+        await self.watch.send_message("Hi there", icon_type=0x01)
+
+        client = self.watch._client
+        self.assertEqual(
+            client.writes[-1][1],
+            bytes.fromhex("FE EA 20 0E 41 01 48 69 20 74 68 65 72 65"),
+        )
+
+    async def test_message_rejects_non_ascii(self):
+        with self.assertRaises(ValueError):
+            await self.watch.send_message("مرحبا")
+
+    async def test_message_rejects_control_characters(self):
+        with self.assertRaises(ValueError):
+            await self.watch.send_message("Hello\nWorld")
+
+    async def test_message_rejects_empty_text(self):
+        with self.assertRaises(ValueError):
+            await self.watch.send_message("   ")
+
+    async def test_message_rejects_overlong_text(self):
+        with self.assertRaises(ValueError):
+            await self.watch.send_message("A" * 121)
+
+    async def test_message_rejects_invalid_icon(self):
+        with self.assertRaises(ValueError):
+            await self.watch.send_message("Hi", icon_type=256)
+

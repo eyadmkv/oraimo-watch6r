@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 
 DEFAULT_CLIENT_ID_FILE = Path(__file__).resolve().parent / "discord_client_id.txt"
+LARGE_IMAGE_KEY= "zaza"
 
 OP_HANDSHAKE = 0
 OP_FRAME = 1
@@ -127,6 +128,9 @@ def compose_activity(
         "details": details,
         "state": state,
         "timestamps": {"start": int(started_at)},
+        "assets": {"large_image": LARGE_IMAGE_KEY,
+                "large_text": WATCH_LABEL,
+        },
     }
 
 

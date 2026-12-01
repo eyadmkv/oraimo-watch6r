@@ -8,8 +8,12 @@ Security model:
   stored next to the bridge.
 - CORS is granted only to the exact configured unpacked Chrome extension
   origin; requests with any other Origin are rejected.
-- The API is read-only with respect to the watch. Its commands perform BLE
-  reads, and reconnect requests issue no BLE writes.
+- The API only *reads* from the watch, with one narrow exception: the
+  FETCH_HEART_RATE command and live heart-rate mode ask the watch to start and
+  stop its own heart-rate sensor (a single allow-listed "trigger measurement"
+  command in the SDK). No settings, firmware or vendor writes exist.
+
+POST /api/restart (token required) restarts only this bridge process, with the same arguments.
 """
 
 from __future__ import annotations
@@ -20,17 +24,27 @@ import hmac
 import json
 import re
 import secrets
+import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .store import CommandStore, DiagnosticsStore, HistoryStore, SnapshotStore, timestamp
 from .discord_rpc import DEFAULT_CLIENT_ID_FILE, DiscordPresenceService, load_client_id
+from .public_publisher import (
+    DEFAULT_PUBLIC_SECRET_FILE,
+    DEFAULT_PUBLIC_URL,
+    PresenceFanout,
+    PublicPublisher,
+    load_public_secret,
+)
 from .watch_manager import WatchManager
+from .live import LiveSettings, MAX_POLL_S, MIN_POLL_S
 
-BRIDGE_VERSION = "1.0.0"
+BRIDGE_VERSION = "1.1.0"
 DEFAULT_PORT = 8765
 DEFAULT_TOKEN_FILE = Path(__file__).resolve().parent / "token.txt"
 DEFAULT_ORIGIN_FILE = Path(__file__).resolve().parent / "extension_origin.txt"
@@ -38,6 +52,34 @@ DEFAULT_EXTENSION_ORIGIN = "chrome-extension://dapmggaiphdbbkjegdkodemhgoceekof"
 ALLOWED_CORS_METHODS = frozenset({"GET", "POST", "OPTIONS"})
 ALLOWED_CORS_HEADERS = frozenset({"x-oraimo-token", "content-type", "authorization"})
 MAX_REQUEST_BODY = 4096
+DEFAULT_WAIT_S = 30.0   # POST /api/commands?wait=1 blocks up to this long for the result
+MAX_WAIT_S = 60.0
+BOOT_ID = secrets.token_hex(4)   # new on every start, so the dashboard can tell a restart happened
+COMMAND_SUBMITTERS = {
+    "FETCH_STEPS": "submit_fetch_steps",
+    "FETCH_HEART_RATE": "submit_fetch_heart_rate",
+    "QUERY_DISPLAY_FUNCTIONS": "submit_query_display_functions",
+    "SEND_MESSAGE": "submit_send_message",
+}
+
+
+def relaunch_bridge() -> None:
+    """Start a fresh bridge with the same arguments, in its own console window.
+
+    Only called after the old bridge has released the port and disconnected the watch.
+    """
+    root = Path(__file__).resolve().parent.parent
+    flags = subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0
+    subprocess.Popen([sys.executable, "-m", "bridge", *sys.argv[1:]], cwd=root, creationflags=flags)
+
+
+def parse_hex_bytes(value: str) -> bytes:
+    """Parse '01', '01 00' or '0x01,0x00' into bytes (for --hr-start / --hr-stop)."""
+    cleaned = value.replace("0x", "").replace("0X", "").replace(",", " ").split()
+    try:
+        return bytes(int(part, 16) for part in cleaned)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a hex byte string: {value!r}") from None
 
 
 def normalize_extension_origin(origin: str | None) -> str | None:
@@ -97,6 +139,7 @@ class BridgeServer(ThreadingHTTPServer):
         self.snapshot, self.history, self.diagnostics = stores
         self.allowed_origin = normalize_extension_origin(allowed_origin)
         self.commands = command_store or getattr(manager, "commands", None) or CommandStore()
+        self.request_restart = lambda: None   # replaced by run_bridge
         super().__init__(address, BridgeRequestHandler)
 
 
@@ -184,7 +227,14 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
-        if path == "/api/status" and method == "GET":
+        if path == "/api/gatt" and method == "GET":
+            try:
+                self._send_json(200, self._payload(self.server.manager.inspect_gatt()))
+            except TimeoutError:
+                self._send_json(504, {"ok": False, "error": "GATT inspection timed out"})
+            except Exception as exc:
+                self._send_json(503, {"ok": False, "error": str(exc)})
+        elif path == "/api/status" and method == "GET":
             self._send_json(200, self._status_payload())
         elif path == "/api/snapshot" and method == "GET":
             self._send_json(200, self._payload(self.server.snapshot.snapshot()))
@@ -200,11 +250,58 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
             except (UnicodeDecodeError, json.JSONDecodeError):
                 self._send_json(400, {"ok": False, "error": "request body must be valid JSON"})
                 return
-            if not isinstance(request, dict) or request.get("type") != "FETCH_STEPS":
-                self._send_json(400, {"ok": False, "error": "supported command type is FETCH_STEPS"})
+            command_type = request.get("type") if isinstance(request, dict) else None
+            if not isinstance(command_type, str) or command_type not in COMMAND_SUBMITTERS:
+                self._send_json(
+                    400,
+                    {
+                        "ok": False,
+                        "error": "supported command types are " + ", ".join(COMMAND_SUBMITTERS),
+                    },
+                )
                 return
-            command = self.server.manager.submit_fetch_steps()
-            self._send_json(202, {"ok": True, "data": command})
+            if command_type == "SEND_MESSAGE":
+                message = request.get("message")
+                icon_type = request.get("icon_type", 0x01)
+
+                if not isinstance(message, str):
+                    self._send_json(
+                        400,
+                        {"ok": False, "error": "message must be a string"},
+                    )
+                    return
+
+                if (
+                    not message.strip()
+                    or len(message) > 120
+                    or any(ord(char) < 0x20 or ord(char) > 0x7E for char in message)
+                ):
+                    self._send_json(
+                        400,
+                        {"ok": False, "error": "message must contain 1-120 printable ASCII characters"},
+                    )
+                    return
+
+                if type(icon_type) is not int or not 0 <= icon_type <= 0x1F:
+                    self._send_json(
+                        400,
+                        {"ok": False, "error": "icon_type must be an integer from 0 to 31"},
+                    )
+                    return
+
+                command = self.server.manager.submit_send_message(message, icon_type)
+            else:
+                command = getattr(self.server.manager, COMMAND_SUBMITTERS[command_type])()
+
+            wait_s = self._wait_seconds()
+            if wait_s > 0:
+                self._send_json(200, self._payload(self._wait_for_command(command, wait_s)))
+            else:
+                self._send_json(202, {"ok": True, "data": command})
+        elif path == "/api/live" and method == "GET":
+            self._send_json(200, self._payload(self.server.manager.live_state()))
+        elif path == "/api/live" and method == "POST":
+            self._handle_live_update(body)
         elif path.startswith("/api/commands/") and method == "GET":
             command_id = path.removeprefix("/api/commands/")
             command = self.server.commands.get(command_id)
@@ -212,6 +309,9 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"ok": False, "error": "command not found"})
             else:
                 self._send_json(200, self._payload(command))
+        elif path == "/api/restart" and method == "POST":
+            self._send_json(202, {"ok": True, "data": {"restart_requested": True}})
+            self.server.request_restart()
         elif path == "/api/reconnect" and method == "POST":
             self.server.manager.request_reconnect()
             self._send_json(200, {"ok": True, "data": {"reconnect_requested": True}})
@@ -221,9 +321,57 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
     def _payload(self, data: dict) -> dict:
         return {"ok": True, "data": data, "generated_at": timestamp()}
 
+    def _wait_seconds(self) -> float:
+        """``?wait=1`` (or ``?wait=<seconds>``) makes a command request block for its result."""
+        raw = parse_qs(urlsplit(self.path).query).get("wait", [None])[0]
+        if raw is None:
+            return 0.0
+        if raw.casefold() in ("1", "true", "yes"):
+            return DEFAULT_WAIT_S
+        try:
+            return max(0.0, min(float(raw), MAX_WAIT_S))
+        except ValueError:
+            return 0.0
+
+    def _wait_for_command(self, command: dict, seconds: float) -> dict:
+        command_id = command["command_id"]
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            current = self.server.commands.get(command_id)
+            if current is not None and current["state"] in ("succeeded", "failed"):
+                return current
+            time.sleep(0.05)
+        return self.server.commands.get(command_id) or command
+
+    def _handle_live_update(self, body: bytes) -> None:
+        try:
+            request = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"ok": False, "error": "request body must be valid JSON"})
+            return
+        if not isinstance(request, dict) or not request:
+            self._send_json(400, {"ok": False, "error": "send {\"heart_rate\": true|false} and/or {\"activity_poll_s\": number}"})
+            return
+        heart_rate = request.get("heart_rate")
+        poll = request.get("activity_poll_s")
+        if heart_rate is not None and not isinstance(heart_rate, bool):
+            self._send_json(400, {"ok": False, "error": "heart_rate must be true or false"})
+            return
+        if poll is not None and (
+            isinstance(poll, bool) or not isinstance(poll, (int, float)) or not MIN_POLL_S <= poll <= MAX_POLL_S
+        ):
+            self._send_json(
+                400,
+                {"ok": False, "error": f"activity_poll_s must be a number from {MIN_POLL_S:g} to {MAX_POLL_S:g}"},
+            )
+            return
+        state = self.server.manager.set_live(heart_rate=heart_rate, activity_poll_s=poll)
+        self._send_json(200, self._payload(state))
+
     def _status_payload(self) -> dict:
         status = self.server.manager.status()
         status["bridge_version"] = BRIDGE_VERSION
+        status["boot_id"] = BOOT_ID
         status["generated_at"] = timestamp()
         status["ok"] = True
         return status
@@ -274,6 +422,35 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--scan-timeout", type=float, default=12.0, help="BLE scan window seconds")
     parser.add_argument(
+        "--activity-poll",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help=f"how often to read steps from the watch (default 3, range {MIN_POLL_S:g}-{MAX_POLL_S:g})",
+    )
+    parser.add_argument(
+        "--no-live-hr",
+        action="store_true",
+        help=(
+            "do not keep the watch's heart-rate sensor running; heart rate is then only "
+            "measured on request (FETCH_HEART_RATE). Live mode costs some watch battery."
+        ),
+    )
+    parser.add_argument(
+        "--hr-start",
+        type=parse_hex_bytes,
+        default=None,
+        metavar="HEX",
+        help="payload bytes for the heart-rate start trigger, e.g. 01 (default 01; confirm with fetch_probe.py)",
+    )
+    parser.add_argument(
+        "--hr-stop",
+        type=parse_hex_bytes,
+        default=None,
+        metavar="HEX",
+        help="payload bytes for the heart-rate stop trigger, e.g. 00 (default 00)",
+    )
+    parser.add_argument(
         "--discord-client-id",
         help=(
             "Discord application client ID for Rich Presence; defaults to "
@@ -285,6 +462,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="disable Discord Rich Presence even when a client ID is configured",
     )
+    parser.add_argument(
+        "--public-url",
+        default=DEFAULT_PUBLIC_URL,
+        help=f"where to publish the live heart rate and steps (default {DEFAULT_PUBLIC_URL})",
+    )
+    parser.add_argument(
+        "--no-public",
+        action="store_true",
+        help=f"never publish to the portfolio site, even when {DEFAULT_PUBLIC_SECRET_FILE.name} exists",
+    )
     return parser.parse_args(argv)
 
 
@@ -295,13 +482,26 @@ async def run_bridge(args: argparse.Namespace) -> None:
         None if args.no_discord else load_client_id(DEFAULT_CLIENT_ID_FILE, args.discord_client_id)
     )
     presence = DiscordPresenceService(discord_client_id) if discord_client_id else None
+    public_secret = None if args.no_public else load_public_secret(DEFAULT_PUBLIC_SECRET_FILE)
+    publisher = PublicPublisher(args.public_url, public_secret) if public_secret else None
+    listeners = PresenceFanout(presence, publisher)   # WatchManager calls one presence object
+    live_settings = LiveSettings(heart_rate=not args.no_live_hr)
+    if args.activity_poll is not None:
+        live_settings.set_poll_interval(args.activity_poll)
+    heart_rate_trigger = {}
+    if args.hr_start is not None:
+        heart_rate_trigger["start"] = args.hr_start
+    if args.hr_stop is not None:
+        heart_rate_trigger["stop"] = args.hr_stop
     manager = WatchManager(
         snapshot,
         history,
         diagnostics,
         scan_timeout=args.scan_timeout,
         command_store=commands,
-        presence=presence,
+        presence=listeners,
+        live_settings=live_settings,
+        heart_rate_trigger=heart_rate_trigger,
     )
     token = load_or_create_token(args.token_file, args.token)
     allowed_origin = load_extension_origin(DEFAULT_ORIGIN_FILE, args.origin)
@@ -324,26 +524,53 @@ async def run_bridge(args: argparse.Namespace) -> None:
         print(f"  CORS:  {allowed_origin}")
     else:
         print(f"  CORS:  {allowed_origin}")
-    print("  Read-only: no settings writes, no vendor commands, no firmware operations.")
+    print(
+        "  Live: steps polled every "
+        f"{live_settings.activity_poll_s:g}s; heart rate "
+        + ("kept running (use --no-live-hr to turn off)" if live_settings.heart_rate else "on request only")
+    )
+    print("  Writes: only the heart-rate start/stop trigger. No settings, vendor or firmware commands.")
     if presence is not None:
         print(f"  Discord RPC: enabled (client ID {discord_client_id})")
     else:
         print("  Discord RPC: disabled (no client ID configured)")
+    if publisher is not None:
+        print(f"  Public status: enabled, publishing to {args.public_url} (outbound only)")
+    else:
+        print(f"  Public status: disabled ({DEFAULT_PUBLIC_SECRET_FILE.name} not found)" if not args.no_public else "  Public status: disabled (--no-public)")
     print("Press Ctrl+C to stop.")
 
     manager.start()
     if presence is not None:
         presence.start()
+    if publisher is not None:
+        publisher.start()
     thread = threading.Thread(target=server.serve_forever, name="bridge-http", daemon=True)
     thread.start()
+
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+    restart = {"requested": False}
+
+    def request_restart() -> None:   # called from the HTTP thread
+        restart["requested"] = True
+        loop.call_soon_threadsafe(stop.set)
+
+    server.request_restart = request_restart
     try:
-        await asyncio.Event().wait()  # run until interrupted
+        await stop.wait()  # run until interrupted or a restart is requested
     finally:
         if presence is not None:
             presence.stop()
+        if publisher is not None:
+            publisher.stop()
         await manager.stop()
         server.shutdown()
         server.server_close()
+
+    if restart["requested"]:   # Ctrl+C raises instead, so it never relaunches
+        print("Restarting the bridge...")
+        relaunch_bridge()
 
 
 def main(argv: list[str] | None = None) -> None:
