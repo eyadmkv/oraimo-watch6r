@@ -3,67 +3,102 @@ package com.eyadmkv.watch6r
 import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 
-/** URL and shared secret live in app-private storage; nothing secret is in the source. */
+/** User settings. The secret is NOT here: it lives encrypted in [SecretStore]. */
 object Config {
     const val DEFAULT_URL = "https://eyadmkv.vercel.app/api/watch"
 
-    private fun prefs(c: Context) = c.getSharedPreferences("watch6r", Context.MODE_PRIVATE)
+    private fun p(c: Context) = c.getSharedPreferences("watch6r", Context.MODE_PRIVATE)
 
-    fun url(c: Context): String = prefs(c).getString("url", DEFAULT_URL)?.ifBlank { DEFAULT_URL } ?: DEFAULT_URL
-    fun secret(c: Context): String = prefs(c).getString("secret", "") ?: ""
+    fun url(c: Context): String = p(c).getString("url", DEFAULT_URL)?.ifBlank { DEFAULT_URL } ?: DEFAULT_URL
+    fun setUrl(c: Context, v: String) = p(c).edit().putString("url", v.trim()).apply()
+    fun secret(c: Context): String = SecretStore.get(c)
+    fun setSecret(c: Context, v: String) = SecretStore.set(c, v)
 
-    fun save(c: Context, url: String, secret: String) {
-        prefs(c).edit().putString("url", url.trim()).putString("secret", secret.trim()).apply()
-    }
+    fun publishEnabled(c: Context) = p(c).getBoolean("publish", true)
+    fun setPublishEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("publish", v).apply()
+
+    fun keepHeartRate(c: Context) = p(c).getBoolean("keep_hr", true)
+    fun setKeepHeartRate(c: Context, v: Boolean) = p(c).edit().putBoolean("keep_hr", v).apply()
+
+    fun hrBatteryGuard(c: Context) = p(c).getBoolean("hr_guard", true)
+    fun setHrBatteryGuard(c: Context, v: Boolean) = p(c).edit().putBoolean("hr_guard", v).apply()
+
+    /** Seconds between step polls; same bounds as the bridge (1..60). */
+    fun stepIntervalS(c: Context) = p(c).getInt("step_s", 3).coerceIn(1, 60)
+    fun setStepIntervalS(c: Context, v: Int) = p(c).edit().putInt("step_s", v.coerceIn(1, 60)).apply()
+
+    fun startOnBoot(c: Context) = p(c).getBoolean("boot", false)
+    fun setStartOnBoot(c: Context, v: Boolean) = p(c).edit().putBoolean("boot", v).apply()
+
+    /** True while the user wants the service running (set by Start, cleared by Stop); used after boot. */
+    fun wantRunning(c: Context) = p(c).getBoolean("want_running", false)
+    fun setWantRunning(c: Context, v: Boolean) = p(c).edit().putBoolean("want_running", v).apply()
+
+    fun alertGoal(c: Context) = p(c).getBoolean("alert_goal", true)
+    fun setAlertGoal(c: Context, v: Boolean) = p(c).edit().putBoolean("alert_goal", v).apply()
+    fun alertBattery(c: Context) = p(c).getBoolean("alert_batt", true)
+    fun setAlertBattery(c: Context, v: Boolean) = p(c).edit().putBoolean("alert_batt", v).apply()
+    fun alertDisconnect(c: Context) = p(c).getBoolean("alert_disc", true)
+    fun setAlertDisconnect(c: Context, v: Boolean) = p(c).edit().putBoolean("alert_disc", v).apply()
+
+    fun lastGoalAlertDay(c: Context): String = p(c).getString("goal_day", "") ?: ""
+    fun setLastGoalAlertDay(c: Context, d: LocalDate) = p(c).edit().putString("goal_day", d.toString()).apply()
+
+    fun mediaKeys(c: Context) = p(c).getBoolean("media_keys", true)
+    fun setMediaKeys(c: Context, v: Boolean) = p(c).edit().putBoolean("media_keys", v).apply()
 }
 
-/** Latest values read from the watch, for the on-screen readout. Separate from what gets published. */
-object Live {
-    @Volatile private var hr: Int? = null
-    @Volatile private var hrAt = 0L
-    @Volatile private var steps: Int? = null
-    @Volatile private var stepsAt = 0L
+/** Everything the screens show. One immutable snapshot so the UI can never see half an update. */
+data class WatchData(
+    val connected: Boolean = false,
+    val watchName: String? = null,
+    val hr: Int? = null, val hrAtMs: Long = 0,
+    val steps: Int? = null, val stepsAtMs: Long = 0,
+    val distanceM: Int? = null, val calories: Int? = null,
+    val battery: Int? = null,
+    val goal: Int? = null,
+    val manufacturer: String? = null, val firmware: String? = null, val software: String? = null,
+    val pastDays: List<DailyActivity> = emptyList(),
+    val hrBlocks: List<HrBlock> = emptyList(),
+    val hourlyToday: HourlyActivity? = null,
+    val sleepToday: List<SleepStage>? = null,
+    val sleepYesterday: List<SleepStage>? = null,
+    val workouts: List<Workout> = emptyList(),
+    val settings: WatchSettings = WatchSettings(),
+    val syncing: Boolean = false,
+    val lastSyncAtMs: Long = 0,
+    val lastPushAtMs: Long = 0, val lastPushOk: Boolean? = null, val lastPushDetail: String = "",
+    val findingPhone: Boolean = false,
+)
 
-    fun onHeartRate(bpm: Int) { hr = bpm; hrAt = SystemClock.elapsedRealtime() }
-    fun onSteps(n: Int) { steps = n; stepsAt = SystemClock.elapsedRealtime() }
-    fun reset() { hr = null; steps = null }
-
-    /** Latest heart rate and its age in whole seconds, or null if none has arrived yet. */
-    fun heartRateReading(): Pair<Int, Long>? {
-        val h = hr ?: return null
-        return h to (SystemClock.elapsedRealtime() - hrAt) / 1000
-    }
-
-    /** Latest step count and its age in whole seconds, or null if none has arrived yet. */
-    fun stepsReading(): Pair<Int, Long>? {
-        val s = steps ?: return null
-        return s to (SystemClock.elapsedRealtime() - stepsAt) / 1000
-    }
-
-    fun describe(): String {
-        val now = SystemClock.elapsedRealtime()
-        val h = hr
-        val s = steps
-        val hrText = if (h == null) "waiting for a reading" else "$h bpm (${(now - hrAt) / 1000} s ago)"
-        val stText = if (s == null) "waiting for the watch" else "$s (${(now - stepsAt) / 1000} s ago)"
-        return "Heart rate: $hrText\nSteps: $stText"
-    }
+object AppState {
+    val data = MutableStateFlow(WatchData())
+    fun update(f: (WatchData) -> WatchData) = data.update(f)
+    fun reset() = data.update { WatchData(lastPushAtMs = it.lastPushAtMs, lastPushOk = it.lastPushOk, lastPushDetail = it.lastPushDetail) }
+    fun now() = SystemClock.elapsedRealtime()
+    fun onHeartRate(bpm: Int) = update { it.copy(hr = bpm, hrAtMs = now()) }
+    fun onActivity(a: LiveActivity) = update { it.copy(steps = a.steps, stepsAtMs = now(), distanceM = a.distanceM, calories = a.calories) }
+    fun onSteps(n: Int) = update { it.copy(steps = n, stepsAtMs = now()) }
 }
 
-/** Process-wide status the service writes and the activity displays. */
+/** Process-wide status line and rolling log the service writes and the screens display. */
 object Status {
     val line = MutableStateFlow("stopped")
     val lines = MutableStateFlow<List<String>>(emptyList())
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
+    val lineFlow: StateFlow<String> get() = line
+
     fun log(msg: String) {
         val stamp = synchronized(fmt) { fmt.format(Date()) }
-        lines.update { (it + "$stamp $msg").takeLast(60) }
+        lines.update { (it + "$stamp $msg").takeLast(120) }
     }
 
     fun set(state: String) {

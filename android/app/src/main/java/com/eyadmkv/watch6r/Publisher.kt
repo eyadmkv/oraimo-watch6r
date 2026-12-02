@@ -1,6 +1,5 @@
 package com.eyadmkv.watch6r
 
-import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,10 +13,19 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Port of bridge/public_publisher.py. Posts the latest heart rate and steps, each with its age,
- * on a fixed timer, so the site can refuse to show a heart rate that is no longer live.
+ * Port of bridge/public_publisher.py (PublicPublisher). Same endpoint, same JSON body, same `X-Secret`
+ * header, same 30 s timer, same staleness rules. PublisherParityTest checks the payloads against values
+ * produced by the Python class itself.
+ *
+ * The clock and the sender are injectable so tests need no phone and no network.
  */
-class Publisher(private val url: String, private val secret: String) {
+class Publisher(
+    private val url: String,
+    private val secret: String,
+    private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val send: ((JSONObject) -> Unit)? = null,
+    private val onResult: (ok: Boolean, detail: String) -> Unit = { _, _ -> },
+) {
     private class Snap(val hr: Int?, val hrAgeMs: Long, val steps: Int?, val stepsAgeMs: Long)
 
     private val lock = Any()
@@ -36,16 +44,16 @@ class Publisher(private val url: String, private val secret: String) {
     }
 
     fun updateHeartRate(bpm: Int) {
-        synchronized(lock) { heartRate = bpm; heartRateAt = SystemClock.elapsedRealtime() }
+        synchronized(lock) { heartRate = bpm; heartRateAt = clockMs() }
     }
 
     fun updateSteps(value: Int) {
-        synchronized(lock) { steps = value; stepsAt = SystemClock.elapsedRealtime() }
+        synchronized(lock) { steps = value; stepsAt = clockMs() }
     }
 
     /** What to send now, or null when there is nothing live to say. */
     fun buildPayload(): JSONObject? {
-        val now = SystemClock.elapsedRealtime()
+        val now = clockMs()
         val s = synchronized(lock) {
             if (connected && steps != null) stepsAt = now // connected means the count is current
             Snap(heartRate, now - heartRateAt, steps, now - stepsAt)
@@ -78,18 +86,25 @@ class Publisher(private val url: String, private val secret: String) {
             return@withContext
         }
         try {
-            post(payload)
+            (send ?: ::post)(payload)
+            onResult(true, "")
             Status.log("publish now: sent $payload")
         } catch (e: Exception) {
+            onResult(false, e.message ?: e.javaClass.simpleName)
             Status.log("publish now failed (${e.message ?: e.javaClass.simpleName})")
         }
     }
 
+    /** One timer tick. Returns the payload that went out, or null when nothing was live. */
+    fun tick(): JSONObject? = buildPayload()?.also { push(it) }
+
     private fun push(payload: JSONObject) {
         try {
-            post(payload)
+            (send ?: ::post)(payload)
+            onResult(true, "")
             report(true, "")
         } catch (e: Exception) { // a failed push must never disturb the watch connection
+            onResult(false, e.message ?: e.javaClass.simpleName)
             report(false, e.message ?: e.javaClass.simpleName)
         }
     }
@@ -109,7 +124,7 @@ class Publisher(private val url: String, private val secret: String) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("X-Secret", secret)
-            conn.setRequestProperty("User-Agent", "watch6r-android/1.0")
+            conn.setRequestProperty("User-Agent", USER_AGENT)
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) throw IOException("HTTP $code")
@@ -120,8 +135,9 @@ class Publisher(private val url: String, private val secret: String) {
     }
 
     companion object {
-        const val PUSH_INTERVAL_MS = 30_000L
-        const val HEART_RATE_MAX_AGE_MS = 300_000L
-        const val STEPS_MAX_AGE_MS = 900_000L
+        const val PUSH_INTERVAL_MS = 30_000L        // PUSH_INTERVAL_S = 30.0
+        const val HEART_RATE_MAX_AGE_MS = 300_000L  // HEART_RATE_MAX_AGE_S = 300.0
+        const val STEPS_MAX_AGE_MS = 900_000L       // STEPS_MAX_AGE_S = 900.0
+        const val USER_AGENT = "watch6r-android/2.0"
     }
 }

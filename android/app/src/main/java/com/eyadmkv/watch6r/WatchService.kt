@@ -21,34 +21,58 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
+import java.time.LocalDate
+
+/** Requests the screens can make of the running service. */
+sealed class Cmd {
+    object SyncNow : Cmd()
+    object PublishNow : Cmd()
+    object StopFindPhone : Cmd()
+    object RingPhone : Cmd()
+    class SendText(val text: String, val icon: Int = 1) : Cmd()
+    object PingWatch : Cmd()
+}
 
 /**
- * Android counterpart of bridge/watch_manager.py + live.py: owns the one BLE connection,
- * keeps steps and heart rate fresh, and hands them to the Publisher.
+ * Android counterpart of bridge/watch_manager.py + live.py: owns the one BLE connection, keeps steps and
+ * heart rate fresh, reads everything else the bridge reads, stores history, raises alerts, and hands the
+ * live values to the Publisher.
  */
 class WatchService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private lateinit var db: HistoryDb
+    private lateinit var phone: PhoneActions
+    @Volatile private var session: WatchSession? = null
+    @Volatile private var lastConnectedAt = SystemClock.elapsedRealtime()
+    @Volatile private var disconnectAlerted = false
+    @Volatile private var batteryArmed = true
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        db = HistoryDb(this)
+        phone = PhoneActions(this, scope)
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Watch link", NotificationManager.IMPORTANCE_LOW))
+        Alerts.ensureChannel(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            Config.setWantRunning(this, false)
             stopSelf()
             return START_NOT_STICKY
         }
+        Config.setWantRunning(this, true)
         val n = notification(Status.line.value)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -59,36 +83,42 @@ class WatchService : Service() {
             wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "watch6r:link")
                 .apply { acquire() }
-            Live.reset()
+            AppState.reset()
             job = scope.launch { runForever() }
             scope.launch {
-                Status.line.collect {
-                    getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(it))
-                }
+                Status.line.collect { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(it)) }
             }
+            scope.launch { commandLoop() }
+            scope.launch { disconnectWatchdog() }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        phone.stopRinging()
         scope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
+        db.close()
         Status.set("stopped")
+        AppState.reset()
         super.onDestroy()
     }
 
     @Suppress("DEPRECATION")
     private fun notification(text: String): Notification {
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, WatchService::class.java).apply { action = ACTION_STOP }, PendingIntent.FLAG_IMMUTABLE,
         )
+        val d = AppState.data.value
+        val extra = buildList {
+            d.battery?.let { add("battery $it%") }
+            d.hr?.let { add("$it bpm") }
+        }.joinToString(" \u00B7 ")
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Watch 6R publisher")
-            .setContentText(text)
+            .setContentTitle("Watch 6R")
+            .setContentText(if (extra.isEmpty()) text else "$text \u00B7 $extra")
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop)
             .setOngoing(true)
@@ -99,11 +129,12 @@ class WatchService : Service() {
 
     private suspend fun runForever() {
         val secret = Config.secret(this)
-        val publisher = if (secret.isBlank()) {
-            Status.log("no secret set: watching only, not publishing")
-            null
-        } else {
-            Publisher(Config.url(this), secret)
+        val publisher = when {
+            !Config.publishEnabled(this) -> { Status.log("publishing is off: watching only"); null }
+            secret.isBlank() -> { Status.log("no secret set: watching only, not publishing"); null }
+            else -> Publisher(Config.url(this), secret, onResult = { ok, detail ->
+                AppState.update { it.copy(lastPushAtMs = SystemClock.elapsedRealtime(), lastPushOk = ok, lastPushDetail = detail) }
+            })
         }
         val pubJob = publisher?.start(scope)
         activePublisher = publisher
@@ -128,6 +159,10 @@ class WatchService : Service() {
                     }
                     backoffIndex = 0
                     publisher?.setConnected(true)
+                    lastConnectedAt = SystemClock.elapsedRealtime()
+                    disconnectAlerted = false
+                    val name = runCatching { device.name }.getOrNull()
+                    AppState.update { it.copy(connected = true, watchName = name) }
                     Status.set("connected")
                     session(link, publisher)
                     Status.set("reconnecting")
@@ -140,6 +175,8 @@ class WatchService : Service() {
                     backoffIndex++
                 } finally {
                     publisher?.setConnected(false)
+                    session = null
+                    AppState.update { it.copy(connected = false, hr = null) }
                     withContext(NonCancellable) { link.close() }
                 }
             }
@@ -151,17 +188,25 @@ class WatchService : Service() {
 
     /** Subscribes, runs the polling loops, and returns once the link drops. */
     private suspend fun session(link: GattLink, pub: Publisher?) = coroutineScope {
-        val hr = HeartRateDriver(link)
+        val ws = WatchSession(link) { packet ->
+            Protocol.decodeWatchEvent(packet.raw)?.let { phone.handle(it) }
+        }
+        session = ws
+        val hr = HeartRateDriver(ws, link)
         link.onNotify = { uuid, data ->
             when (uuid) {
-                Protocol.FEE1 -> Protocol.liveSteps(data)?.let { Live.onSteps(it); pub?.updateSteps(it) }
-                Protocol.FEA1 -> Protocol.compactSteps(data)?.let { Live.onSteps(it); pub?.updateSteps(it) }
+                Protocol.FEE1 -> Protocol.liveActivity(data)?.let { onActivity(it, pub) }
+                Protocol.FEA1 -> Protocol.compactSteps(data)?.let { onSteps(it, pub) }
+                Protocol.FEE3 -> ws.onFee3(data)
                 Protocol.HEART_RATE -> Protocol.heartRate(data)?.let {
-                    if (hr.note(it)) { Live.onHeartRate(it); pub?.updateHeartRate(it) }
+                    if (hr.note(it)) {
+                        AppState.onHeartRate(it); pub?.updateHeartRate(it)
+                        db.addHeartRateThrottled(System.currentTimeMillis() / 1000, it)
+                    }
                 }
             }
         }
-        for (uuid in listOf(Protocol.FEE1, Protocol.FEA1, Protocol.HEART_RATE)) {
+        for (uuid in listOf(Protocol.FEE3, Protocol.FEE1, Protocol.FEA1, Protocol.HEART_RATE)) {
             try {
                 link.subscribe(uuid)
             } catch (e: CancellationException) {
@@ -170,16 +215,127 @@ class WatchService : Service() {
                 Status.log("subscribe $uuid failed: ${e.message}")
             }
         }
+        val sync = WatchSync(link, ws, db)
+        syncer = sync
         val jobs = listOf(
             launch { activityLoop(link, pub) },
             launch { hr.loop() },
+            launch { delay(2_500); runSync(sync); periodicLoop(link, sync) },
         )
         try {
             link.disconnected.await()
         } finally {
             jobs.forEach { it.cancel() }
+            syncer = null
             withContext(NonCancellable) { hr.stopQuietly() } // stop the watch's sensor if we started it
         }
+    }
+
+    @Volatile private var syncer: WatchSync? = null
+
+    private suspend fun runSync(sync: WatchSync) {
+        try {
+            sync.run()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Status.log("sync failed: ${e.message}")
+        }
+    }
+
+    /** Battery every 5 minutes, a full re-sync every 6 hours, and old rows trimmed once a day. */
+    private suspend fun periodicLoop(link: GattLink, sync: WatchSync) {
+        var sinceFull = 0
+        while (link.isConnected) {
+            delay(BATTERY_POLL_MS)
+            sync.readBattery()?.let { checkBattery(it) }
+            sinceFull++
+            if (sinceFull >= 72) { sinceFull = 0; runSync(sync); db.prune(now = System.currentTimeMillis() / 1000) }
+        }
+    }
+
+    private fun onActivity(a: LiveActivity, pub: Publisher?) {
+        AppState.onActivity(a); pub?.updateSteps(a.steps)
+        afterSteps(a)
+    }
+
+    private fun onSteps(n: Int, pub: Publisher?) {
+        AppState.onSteps(n); pub?.updateSteps(n)
+    }
+
+    @Volatile private var lastDayWrite = 0L
+
+    private fun afterSteps(a: LiveActivity) {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastDayWrite > 30_000) {
+            lastDayWrite = nowMs
+            runCatching { db.putDay(LocalDate.now(), a.steps, a.distanceM, a.calories, System.currentTimeMillis() / 1000) }
+        }
+        val goal = AppState.data.value.goal ?: return
+        val today = LocalDate.now()
+        if (a.steps >= goal && Config.alertGoal(this) && Config.lastGoalAlertDay(this) != today.toString()) {
+            Config.setLastGoalAlertDay(this, today)
+            Alerts.post(this, Alerts.ID_GOAL, "Step goal reached", "%,d steps today (goal %,d).".format(a.steps, goal))
+        }
+    }
+
+    private fun checkBattery(pct: Int) {
+        val (fire, armed) = Alerts.batteryAlertDecision(pct, batteryArmed)
+        batteryArmed = armed
+        if (fire && Config.alertBattery(this)) {
+            Alerts.post(this, Alerts.ID_BATTERY, "Watch battery low", "The watch is at $pct%.")
+        }
+    }
+
+    /** Fires one alert when the watch has been gone more than 10 minutes. */
+    private suspend fun disconnectWatchdog() {
+        while (currentCoroutineContext().isActive) {
+            delay(30_000)
+            if (AppState.data.value.connected) { lastConnectedAt = SystemClock.elapsedRealtime(); continue }
+            if (!disconnectAlerted && Config.alertDisconnect(this) &&
+                SystemClock.elapsedRealtime() - lastConnectedAt > DISCONNECT_ALERT_MS
+            ) {
+                disconnectAlerted = true
+                Alerts.post(this, Alerts.ID_DISCONNECT, "Watch disconnected", "No link to the watch for over 10 minutes.")
+            }
+        }
+    }
+
+    private suspend fun commandLoop() {
+        Commands.flow.collect { cmd ->
+            scope.launch {
+                try {
+                    when (cmd) {
+                        Cmd.StopFindPhone -> phone.stopRinging()
+                        Cmd.RingPhone -> phone.startRinging()
+                        Cmd.PublishNow -> {
+                            val p = activePublisher
+                            if (p == null) Status.log("publish now: publishing is off or no secret is set") else p.pushNow()
+                        }
+                        Cmd.SyncNow -> {
+                            val s = syncer
+                            if (s == null) Status.log("sync: the watch is not connected") else runSync(s)
+                        }
+                        is Cmd.SendText -> sendText(cmd.text, cmd.icon)
+                        Cmd.PingWatch -> sendText("Find my watch: it is here?", 1)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Status.log("command failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private suspend fun sendText(text: String, icon: Int) {
+        val ws = session
+        if (ws == null) { Status.log("send text: the watch is not connected"); return }
+        val packet = try { Protocol.messagePacket(text, icon) } catch (e: IllegalArgumentException) {
+            Status.log("send text: ${e.message}"); return
+        }
+        ws.write(packet)
+        Status.log("sent text to watch (display is not confirmed by the watch)")
     }
 
     /** Read FEE1 on a timer so steps stay fresh even when the watch pushes nothing (live.py). */
@@ -188,7 +344,7 @@ class WatchService : Service() {
         var failures = 0
         while (link.isConnected) {
             try {
-                Protocol.liveSteps(link.read(Protocol.FEE1))?.let { Live.onSteps(it); pub?.updateSteps(it) }
+                Protocol.liveActivity(link.read(Protocol.FEE1))?.let { onActivity(it, pub) }
                 failures = 0
             } catch (e: CancellationException) {
                 throw e
@@ -196,12 +352,12 @@ class WatchService : Service() {
                 failures++
                 if (failures == 1 || failures % 100 == 0) Status.log("activity poll failed: ${e.message} (x$failures)")
             }
-            delay(ACTIVITY_POLL_MS)
+            delay(Config.stepIntervalS(this) * 1000L)
         }
     }
 
     /** Port of LiveMonitor's heart-rate logic: re-trigger the sensor when readings go quiet. */
-    private class HeartRateDriver(private val link: GattLink) {
+    private inner class HeartRateDriver(private val ws: WatchSession, private val link: GattLink) {
         @Volatile private var lastSampleAt: Long? = null
         @Volatile private var lastTriggerAt: Long? = null
         @Volatile private var triggersWithoutSample = 0
@@ -218,14 +374,21 @@ class WatchService : Service() {
             return true
         }
 
+        private fun allowed(): Boolean {
+            if (!Config.keepHeartRate(this@WatchService)) return false
+            val b = AppState.data.value.battery
+            return !(Config.hrBatteryGuard(this@WatchService) && b != null && b < HR_MIN_BATTERY)
+        }
+
         private suspend fun trigger() {
             lastTriggerAt = now()
             triggersWithoutSample++
-            link.write(Protocol.FEE2, Protocol.buildPacket(Protocol.HR_TRIGGER_COMMAND, byteArrayOf(1)))
+            ws.write(Protocol.buildPacket(Protocol.HR_TRIGGER_COMMAND, byteArrayOf(1)))
             measuring = true
         }
 
         private suspend fun maybeTrigger() {
+            if (!allowed()) { if (measuring) stopQuietly(); return }
             val t = now()
             val quiet = lastSampleAt?.let { t - it } ?: Long.MAX_VALUE
             if (quiet < HR_STALE_AFTER_MS) return // readings are flowing; leave the sensor alone
@@ -258,9 +421,7 @@ class WatchService : Service() {
             if (!measuring || !link.isConnected) return
             measuring = false
             try {
-                withTimeout(5_000) {
-                    link.write(Protocol.FEE2, Protocol.buildPacket(Protocol.HR_TRIGGER_COMMAND, byteArrayOf(0)))
-                }
+                withTimeout(5_000) { ws.write(Protocol.buildPacket(Protocol.HR_TRIGGER_COMMAND, byteArrayOf(0))) }
             } catch (e: Exception) {
                 Status.log("heart-rate stop failed: ${e.message}")
             }
@@ -274,10 +435,17 @@ class WatchService : Service() {
         private const val CHANNEL = "watch6r"
         private const val NOTIF_ID = 1
         private const val SCAN_RETRY_MS = 15_000L
-        private const val ACTIVITY_POLL_MS = 3_000L
         private const val HR_STALE_AFTER_MS = 20_000L
         private const val HR_RETRIGGER_MIN_MS = 15_000L
         private const val HR_RETRIGGER_MAX_MS = 120_000L
+        private const val HR_MIN_BATTERY = 20
+        private const val BATTERY_POLL_MS = 300_000L
+        private const val DISCONNECT_ALERT_MS = 600_000L
         private val BACKOFF_MS = longArrayOf(2_000, 5_000, 10_000, 15_000, 30_000, 60_000)
     }
+}
+
+object Commands {
+    val flow = MutableSharedFlow<Cmd>(extraBufferCapacity = 16)
+    fun send(cmd: Cmd) { flow.tryEmit(cmd) }
 }

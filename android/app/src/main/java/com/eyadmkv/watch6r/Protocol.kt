@@ -2,32 +2,95 @@ package com.eyadmkv.watch6r
 
 import java.util.UUID
 
-/** MOYOUNG-V2 constants and decoders, ported from src/oraimo_watch6r (protocol.py, decoders.py). */
+/** MOYOUNG-V2 constants, packet framing and message building. Port of src/oraimo_watch6r/protocol.py. */
 object Protocol {
     private fun u(short: String): UUID = UUID.fromString("0000$short-0000-1000-8000-00805f9b34fb")
 
     val FEE1: UUID = u("fee1")          // live activity: read + notify
     val FEE2: UUID = u("fee2")          // command channel (write)
+    val FEE3: UUID = u("fee3")          // command replies and watch events (notify)
     val FEA1: UUID = u("fea1")          // compact step notifications
     val HEART_RATE: UUID = u("2a37")    // standard Heart Rate Measurement
+    val BATTERY: UUID = u("2a19")
     val MANUFACTURER: UUID = u("2a29")
+    val FIRMWARE: UUID = u("2a26")
+    val SOFTWARE: UUID = u("2a28")
     val CCCD: UUID = u("2902")
 
     const val MANUFACTURER_NAME = "MOYOUNG-V2"
     const val HR_TRIGGER_COMMAND = 109
+    const val MESSAGE_COMMAND = 0x41
+    const val MAX_MESSAGE_BYTES = 120
     const val HR_MIN_BPM = 30
     const val HR_MAX_BPM = 240
 
+    const val HEADER_SIZE = 5
+    const val MAX_PACKET_SIZE = 4096
+
     /** FE EA <len-high> <len-low> <command> <payload>; len includes the 5-byte header (mtu 247 form). */
     fun buildPacket(command: Int, payload: ByteArray = ByteArray(0)): ByteArray {
-        val total = 5 + payload.size
+        require(command in 0..255) { "command must be between 0 and 255" }
+        val total = HEADER_SIZE + payload.size
+        require(total <= MAX_PACKET_SIZE) { "packet exceeds maximum size" }
         val high = 0x20 + (total shr 8)
         return byteArrayOf(
             0xFE.toByte(), 0xEA.toByte(), high.toByte(), (total and 0xFF).toByte(), command.toByte(),
         ) + payload
     }
 
-    private fun le(b: ByteArray, offset: Int, count: Int): Int {
+    /** Total packet length from the 4 header bytes, or -1 when this is not a packet start. */
+    fun packetLength(b: ByteArray, from: Int = 0, size: Int = b.size - from): Int {
+        if (size < 4 || b[from] != 0xFE.toByte() || b[from + 1] != 0xEA.toByte()) return -1
+        val hb = b[from + 2].toInt() and 0xFF
+        val high = when {
+            hb == 0x10 -> 0
+            hb >= 0x20 -> hb - 0x20
+            else -> return -1
+        }
+        return (high shl 8) or (b[from + 3].toInt() and 0xFF)
+    }
+
+    class Packet(val command: Int, val payload: ByteArray, val raw: ByteArray)
+
+    /** Mirrors PacketReassembler: notifications may split or glue packets. */
+    class Reassembler(private val maxPacket: Int = MAX_PACKET_SIZE) {
+        private var buf = ByteArray(0)
+
+        fun reset() { buf = ByteArray(0) }
+
+        fun feed(fragment: ByteArray): List<Packet> {
+            buf += fragment
+            val out = ArrayList<Packet>()
+            while (buf.size >= 4) {
+                if (buf[0] != 0xFE.toByte() || buf[1] != 0xEA.toByte()) { buf = buf.copyOfRange(1, buf.size); continue }
+                val total = packetLength(buf)
+                if (total < HEADER_SIZE || total > maxPacket) { buf = buf.copyOfRange(1, buf.size); continue }
+                if (buf.size < total) break
+                val raw = buf.copyOfRange(0, total)
+                buf = buf.copyOfRange(total, buf.size)
+                out += Packet(raw[4].toInt() and 0xFF, raw.copyOfRange(5, raw.size), raw)
+            }
+            if (buf.size > maxPacket) reset()
+            return out
+        }
+    }
+
+    /** Same checks as WatchClient.send_message: printable ASCII, 1..120 bytes, icon 0..31. */
+    fun messagePacket(message: String, icon: Int = 1): ByteArray {
+        require(message.isNotBlank()) { "Message cannot be empty." }
+        val bytes = message.toByteArray(Charsets.US_ASCII)
+        require(message.all { it.code in 0x20..0x7E }) { "Only printable ASCII messages are supported." }
+        require(bytes.size <= MAX_MESSAGE_BYTES) { "Message cannot exceed $MAX_MESSAGE_BYTES characters." }
+        require(icon in 0 until 0x20) { "Unsupported message icon type." }
+        return buildPacket(MESSAGE_COMMAND, byteArrayOf(icon.toByte()) + bytes)
+    }
+
+    /** True for the commands the watch answers on FEE3 and whose reply must match the request's first byte. */
+    fun replyMustMatchFirstByte(command: Int) = command == 51 || command == 53 || command == 89
+
+    // -- little decoders for the notification characteristics -----------------------------------
+
+    internal fun le(b: ByteArray, offset: Int, count: Int): Int {
         var v = 0
         for (i in 0 until count) v = v or ((b[offset + i].toInt() and 0xFF) shl (8 * i))
         return v
@@ -35,6 +98,9 @@ object Protocol {
 
     /** FEE1: steps, distance (m), calories as three little-endian 24-bit fields. Returns steps. */
     fun liveSteps(p: ByteArray): Int? = if (p.size >= 9) le(p, 0, 3) else null
+
+    fun liveActivity(p: ByteArray): LiveActivity? =
+        if (p.size >= 9) LiveActivity(le(p, 0, 3), le(p, 3, 3), le(p, 6, 3)) else null
 
     /** FEA1: 01 + 24-bit little-endian steps. */
     fun compactSteps(p: ByteArray): Int? =
@@ -51,6 +117,34 @@ object Protocol {
         }
     }
 
+    /** Battery Level characteristic: one byte, 0..100. */
+    fun battery(p: ByteArray): Int? =
+        if (p.isEmpty()) null else (p[0].toInt() and 0xFF).takeIf { it <= 100 }
+
     /** 0 means "sensor warming up / no skin contact"; never treat it as a reading. */
     fun plausibleBpm(bpm: Int): Boolean = bpm in HR_MIN_BPM..HR_MAX_BPM
+
+    // -- unsolicited watch events on FEE3 (bridge/windows_media.py decode_media_event) -----------
+
+    enum class WatchEvent { REMOTE_CAMERA, FIND_PHONE, STOP_FIND_PHONE, PREVIOUS_TRACK, NEXT_TRACK, VOLUME_UP, VOLUME_DOWN, PLAY_PAUSE }
+
+    fun decodeWatchEvent(p: ByteArray): WatchEvent? {
+        if (p.size == 5 && p[0] == 0xFE.toByte() && p[1] == 0xEA.toByte() && p[3] == 0x05.toByte() && p[4] == 0x66.toByte()) {
+            return WatchEvent.REMOTE_CAMERA
+        }
+        if (p.size != 6 || p[0] != 0xFE.toByte() || p[1] != 0xEA.toByte() || p[3] != 0x06.toByte()) return null
+        val cmd = p[4].toInt() and 0xFF
+        val arg = p[5].toInt() and 0xFF
+        if (cmd == 0x62 && arg == 0x00) return WatchEvent.FIND_PHONE
+        if (cmd == 0x62 && arg == 0xFF) return WatchEvent.STOP_FIND_PHONE
+        if (cmd == 0x67) return when (arg) {
+            0x01 -> WatchEvent.PREVIOUS_TRACK
+            0x02 -> WatchEvent.NEXT_TRACK
+            0x04 -> WatchEvent.VOLUME_UP
+            0x05 -> WatchEvent.VOLUME_DOWN
+            0x06 -> WatchEvent.PLAY_PAUSE
+            else -> null
+        }
+        return null
+    }
 }

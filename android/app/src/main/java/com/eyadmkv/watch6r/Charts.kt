@@ -1,0 +1,125 @@
+package com.eyadmkv.watch6r
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.View
+import kotlin.math.max
+import kotlin.math.min
+
+/** Pure scaling helpers, kept free of Android types so they are unit-testable. */
+object ChartMath {
+    /** Map [values] into x/y inside a box, with a safe range even for flat data. Null entries break the line. */
+    fun scale(values: List<Float?>, width: Float, height: Float, minV: Float? = null, maxV: Float? = null): List<Pair<Float, Float>?> {
+        val real = values.filterNotNull()
+        if (real.isEmpty()) return values.map { null }
+        var lo = minV ?: real.min()
+        var hi = maxV ?: real.max()
+        if (hi - lo < 1f) { lo -= 1f; hi += 1f }
+        val n = values.size
+        return values.mapIndexed { i, v ->
+            if (v == null) null
+            else {
+                val x = if (n == 1) width / 2 else width * i / (n - 1)
+                x to (height - (v - lo) / (hi - lo) * height)
+            }
+        }
+    }
+
+    /** Estimated days left from (epochSeconds, percent) samples via a least-squares slope, or null when not draining. */
+    fun daysLeft(samples: List<Pair<Long, Int>>): Double? {
+        if (samples.size < 3) return null
+        val t0 = samples.first().first
+        val xs = samples.map { (it.first - t0) / 86_400.0 }
+        val ys = samples.map { it.second.toDouble() }
+        val mx = xs.average(); val my = ys.average()
+        val den = xs.sumOf { (it - mx) * (it - mx) }
+        if (den < 1e-9) return null
+        val slope = xs.indices.sumOf { (xs[it] - mx) * (ys[it] - my) } / den
+        if (slope >= -0.5) return null // charging or flat: no estimate
+        return samples.last().second / -slope
+    }
+}
+
+/** A thin line chart with inner padding so the stroke never touches the card edge. */
+class Sparkline(ctx: Context) : View(ctx) {
+    var values: List<Float?> = emptyList(); set(v) { field = v; invalidate() }
+    var color: Int = 0xFFFF4D6D.toInt()
+    var fixedMin: Float? = null
+    var fixedMax: Float? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * resources.displayMetrics.density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8B93A1.toInt(); textSize = 12f * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
+
+    override fun onDraw(c: Canvas) {
+        val pad = 6f * resources.displayMetrics.density
+        val w = width - 2 * pad; val h = height - 2 * pad
+        if (values.none { it != null } || w <= 0 || h <= 0) {
+            c.drawText("no data yet", width / 2f, height / 2f, empty); return
+        }
+        paint.color = color
+        val pts = ChartMath.scale(values, w, h, fixedMin, fixedMax)
+        val path = Path(); var pen = false
+        for (p in pts) {
+            if (p == null) { pen = false; continue }
+            if (!pen) { path.moveTo(p.first + pad, p.second + pad); pen = true } else path.lineTo(p.first + pad, p.second + pad)
+        }
+        if (pts.count { it != null } == 1) pts.first { it != null }!!.let { c.drawCircle(it.first + pad, it.second + pad, paint.strokeWidth, paint.apply { style = Paint.Style.FILL }) }
+        paint.style = Paint.Style.STROKE
+        c.drawPath(path, paint)
+    }
+}
+
+/** Progress ring with big centre text and a small caption. */
+class Ring(ctx: Context) : View(ctx) {
+    var progress = 0f; set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    var centre = "--"; set(v) { field = v; invalidate() }
+    var caption = ""; set(v) { field = v; invalidate() }
+    var accent = 0xFF2ECC71.toInt()
+    private val d = resources.displayMetrics
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; color = 0xFF262B33.toInt(); strokeCap = Paint.Cap.ROUND }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; strokeCap = Paint.Cap.ROUND }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFECEFF4.toInt(); textSize = 20f * d.scaledDensity; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8B93A1.toInt(); textSize = 12f * d.scaledDensity; textAlign = Paint.Align.CENTER }
+
+    override fun onDraw(c: Canvas) {
+        val pad = arc.strokeWidth
+        val size = min(width, height) - 2 * pad
+        val r = RectF((width - size) / 2f, (height - size) / 2f, (width + size) / 2f, (height + size) / 2f)
+        c.drawArc(r, 0f, 360f, false, track)
+        arc.color = accent
+        if (progress > 0f) c.drawArc(r, -90f, 360f * progress, false, arc)
+        c.drawText(centre, width / 2f, height / 2f + big.textSize / 4f, big)
+        c.drawText(caption, width / 2f, height / 2f + big.textSize / 4f + small.textSize * 1.4f, small)
+    }
+}
+
+/** Vertical bars with labels underneath; the last bar is highlighted. Inner padding keeps bars off the card edge. */
+class Bars(ctx: Context) : View(ctx) {
+    var values: List<Float> = emptyList(); set(v) { field = v; invalidate() }
+    var labels: List<String> = emptyList(); set(v) { field = v; invalidate() }
+    var colorOld = 0xFF1F7A47.toInt()
+    var colorLast = 0xFF2ECC71.toInt()
+    private val d = resources.displayMetrics
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8B93A1.toInt(); textSize = 11f * d.scaledDensity; textAlign = Paint.Align.CENTER }
+
+    override fun onDraw(c: Canvas) {
+        if (values.isEmpty()) { t.textAlign = Paint.Align.CENTER; c.drawText("no data yet", width / 2f, height / 2f, t); return }
+        val pad = 8f * d.density
+        val labelH = t.textSize * 1.8f
+        val chartH = height - labelH - pad
+        val top = max(values.max(), 1f)
+        val n = values.size
+        val slot = (width - 2 * pad) / n
+        val bw = slot * 0.62f
+        values.forEachIndexed { i, v ->
+            val h = max(v / top * chartH, 3f * d.density)
+            val cx = pad + slot * (i + 0.5f)
+            p.color = if (i == n - 1) colorLast else colorOld
+            c.drawRoundRect(RectF(cx - bw / 2, pad / 2 + chartH - h, cx + bw / 2, pad / 2 + chartH), 6f * d.density, 6f * d.density, p)
+            labels.getOrNull(i)?.let { c.drawText(it, cx, height - labelH / 3f, t) }
+        }
+    }
+}
