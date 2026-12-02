@@ -29,7 +29,7 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val onStart: () -> 
     private lateinit var spark: Sparkline; private lateinit var ring: Ring
     private lateinit var dist: TextView; private lateinit var cal: TextView; private lateinit var bars: Bars
     private lateinit var startStop: android.widget.Button
-    private var lastChart = 0L
+    private var lastChart = Long.MIN_VALUE / 2
 
     override fun build(): View = column().apply {
         val head = LinearLayout(act).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
@@ -105,7 +105,7 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val onStart: () -> 
 class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
     override val title = "History"
     private lateinit var body: LinearLayout
-    private var last = 0L
+    private var last = Long.MIN_VALUE / 2
     override fun build(): View = column().apply { add(ui.text("History", 26f, bold = true), 0); body = column(); add(body, 12) }
 
     override fun render(d: WatchData) {
@@ -148,7 +148,7 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
 class WatchScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
     override val title = "Watch"
     private lateinit var body: LinearLayout
-    private var last = 0L
+    private var last = Long.MIN_VALUE / 2
     private var lastKey = ""
     override fun build(): View = column().apply { add(ui.text("Watch", 26f, bold = true), 0); body = column(); add(body, 12) }
 

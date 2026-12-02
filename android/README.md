@@ -1,24 +1,30 @@
-# Watch6R Publisher (Android)
+# Watch 6R (Android)
 
-Android counterpart of `bridge/`. It owns the watch's BLE connection on the phone and POSTs the same
-payload as `bridge/public_publisher.py` to the same endpoint (`X-Secret` header), so the website needs
-no changes. Read-only apart from the same heart-rate start/stop trigger (command 109) the PC bridge uses.
+Android counterpart of `bridge/`. It owns the watch's BLE connection on the phone, shows it in four tabs, keeps history locally, and can publish the same payload as `bridge/public_publisher.py` to the same endpoint.
+
+## Tabs
+
+- **Today**: heart rate with the last hour, steps ring against the goal, distance, calories, last 7 days, Publish now, Start/Stop.
+- **History**: 24 h heart rate, daily activity, steps by bucket (provisional), sleep, workouts.
+- **Watch**: battery with history and days-left estimate, device info, watch settings, alerts, tools (send text, find my watch, sync now, ring this phone).
+- **Settings**: publishing (endpoint, encrypted secret), live options (heart-rate sensor, battery guard, step interval, start on boot, media buttons), battery optimisation, data, diagnostics.
+
+## What it reads and writes
+
+Reads: battery (`2A19`), manufacturer/firmware/software, step goal, settings (time format, units, language, hand, quick view, sedentary reminder, breathing light, DND, move reminder, watch face), yesterday and day-before activity, hourly steps, 5-minute heart-rate history, sleep, workouts, alarms, live steps (`FEE1`, `FEA1`) and heart rate (`2A37`).
+Writes: the heart-rate trigger (`0x6D`) and text notifications (`0x41`). Nothing else. The watch does not confirm that a text was displayed.
+Sleep, alarms and workouts have not returned data on the author's watch; the app asks once per sync and skips silently.
+
+## Publishing
+
+Same as the PC bridge: `POST https://eyadmkv.vercel.app/api/watch`, header `X-Secret`, JSON `heart_rate`, `heart_rate_age_s`, `steps`, `steps_age_s`, every 30 s, heart rate dropped after 300 s and steps after 900 s. `PublisherParityTest` checks the payloads against values produced by the Python class. The secret is stored with an Android Keystore AES-GCM key. A plain-text secret from an older version is migrated once and deleted.
 
 ## Build
 
-1. Open this folder (`android/`) in Android Studio and let Gradle sync. Accept any offer to upgrade
-   the Android Gradle Plugin / Kotlin version.
-2. Run it on a phone (USB debugging) or *Build > Build APK(s)* and install the APK.
-
-Unit tests (`ProtocolTest`) check the packet builder and decoders against the captures in the main README.
+CI (`.github/workflows/android.yml`) runs the unit tests and uploads `Watch6R-<sha>.apk` as an artifact; a tag named `android-v*` also attaches it to the release. Locally: JDK 17, `cd android && ./gradlew testDebugUnitTest assembleDebug`. The screenshot test writes PNGs to `app/build/screenshots`.
 
 ## Use
 
-1. Turn the **PC bridge off** and disconnect the watch from the **Oraimo app** / any other phone.
-   The watch accepts one BLE connection at a time.
-2. Open the app, paste the same secret that is in `bridge/public_secret.txt`, tap **Save & start**,
-   and grant the permissions.
-3. Tap **Battery settings** and set the app to Unrestricted, or Android will eventually kill it.
-
-The notification shows the state (scanning, connecting, connected). The secret is stored only in the
-app's private storage (`allowBackup` is off).
+1. Turn the PC bridge off and disconnect the watch from the Oraimo app and any other phone. The watch accepts one BLE connection at a time.
+2. Open the app, Settings, save the endpoint and secret, then Today, Start, and grant the permissions.
+3. Settings, Battery settings: set the app to Unrestricted, or Android will eventually kill it.

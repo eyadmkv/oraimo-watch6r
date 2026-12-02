@@ -1,0 +1,86 @@
+package com.eyadmkv.watch6r
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config as RoboConfig
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Renders the four screens with sample data into PNGs (build/screenshots). Not an assertion test: CI uploads
+ * the images so a design change can be reviewed without a phone. Sample numbers only, nothing from a real watch.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@RoboConfig(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class ScreenshotTest {
+    private fun seed(db: HistoryDb) {
+        val now = System.currentTimeMillis() / 1000
+        val rnd = java.util.Random(7)
+        var bpm = 70
+        for (i in 0 until 12 * 60) { bpm = (bpm + rnd.nextInt(5) - 2).coerceIn(58, 96); db.addHeartRate(now - 3600L * 12 + i * 60L, bpm) }
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val steps = listOf(8120, 9400, 5200, 10150, 7300, 8800)
+        steps.forEachIndexed { i, s -> db.putDay(today.minusDays((6 - i).toLong()), s, s * 7 / 10, s / 24, now) }
+        for (i in 0..12) db.addBattery(now - (12 - i) * 86_400L / 3, 100 - i * 3)
+        db.putSleep(today, listOf(SleepStage(1, "light", 23, 10), SleepStage(2, "restful", 0, 30), SleepStage(3, "rem", 2, 5), SleepStage(1, "light", 3, 20), SleepStage(0, "sober", 6, 40)))
+        db.putWorkouts(listOf(Workout(1764000000, 1764003600, 3500, 1, 1, "run", 4200, 3100, 210)))
+    }
+
+    private fun shot(activity: android.app.Activity, name: String) {
+        val w = 1080; val h = 2340
+        val decor = activity.window.decorView
+        decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        decor.layout(0, 0, w, h)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        decor.draw(Canvas(bmp))
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Last match wins: the tab bar is added after the screens, whose own titles share the same words. */
+    private fun findText(v: View, text: String): TextView? {
+        var found: TextView? = null
+        if (v is TextView && v.text.toString().endsWith(text) && v.isClickable) found = v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findText(v.getChildAt(i), text)?.let { found = it }
+        return found
+    }
+
+    @Test fun screens() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = HistoryDb(ctx); seed(db)
+        Config.setSecret(ctx, "")
+        AppState.update {
+            WatchData(
+                connected = true, watchName = "oraimo Watch 6R_5947", hr = 72, hrAtMs = AppState.now() - 3000,
+                steps = 6603, stepsAtMs = AppState.now(), distanceM = 4800, calories = 271, battery = 87, goal = 8000,
+                manufacturer = "MOYOUNG-V2", firmware = "JLQFNLKV3.5", software = "823-8AW4-1.3.0",
+                hourlyToday = HourlyActivity(0, listOf(0, 0, 0, 0, 0, 0, 120, 540, 800, 400, 300, 650, 900, 700, 500, 800, 1100, 600, 193, 0, 0, 0, 0, 0)),
+                settings = WatchSettings(timeFormat = "24-hour", units = "metric", language = LanguageInfo("arabic", listOf("english", "arabic")),
+                    deviceVersion = "international", dominantHand = "left", quickView = true, sedentaryReminder = true,
+                    dnd = TimeRange(22, 0, 7, 0), moveReminder = MoveReminder(60, 50, 10, 0, 22, 0), alarms = emptyList()),
+                lastPushAtMs = AppState.now() - 12_000, lastPushOk = true,
+            )
+        }
+        Status.set("connected")
+        com.eyadmkv.watch6r.Config.setPublishEnabled(ctx, true)
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = c.get()
+        for ((i, t) in listOf("Today", "History", "Watch", "Settings").withIndex()) {
+            findText(a.window.decorView, t)!!.performClick()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            shot(a, "${i + 1}-${t.lowercase()}")
+        }
+    }
+}

@@ -1,6 +1,16 @@
 # TODO
 
-Status as of 2026-11-05. Everything here is for one user (Eyad) on one machine — this is not a roadmap for a public product unless the repo goes public.
+Status as of 2026-12-02 (Android app rewritten; Python/bridge/extension unchanged since 2026-11). Everything here is for one user (Eyad) on one machine — this is not a roadmap for a public product unless the repo goes public.
+
+## Android app (android/)
+
+- [x] Today / History / Watch / Settings tabs, local SQLite history, Keystore-encrypted secret
+- [x] Battery, step goal, device info and settings, yesterday's activity, hourly steps, heart-rate history, sleep, workouts, alarms
+- [x] Send text, find my watch (text ping), find my phone, watch media buttons, goal/battery/disconnect alerts, start on boot
+- [x] Publisher payload parity with `bridge/public_publisher.py` (unit-tested against Python-generated values)
+- [ ] Verify on the real watch: FEE3 queries from the phone, the media/find-phone events, 5-minute heart-rate history day mapping
+- [ ] Workout times assume UTC+8 like the Python decoder; confirm against the watch
+- [ ] Release signing and a Play-style versioning scheme (CI builds a debug-signed APK)
 
 ## Current features
 

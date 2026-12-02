@@ -3,9 +3,14 @@
 [![CI](https://github.com/eyadmkv/oraimo-watch6r/actions/workflows/ci.yml/badge.svg)](https://github.com/eyadmkv/oraimo-watch6r/actions/workflows/ci.yml)
 [![Pack extension](https://github.com/eyadmkv/oraimo-watch6r/actions/workflows/pack.yml/badge.svg)](https://github.com/eyadmkv/oraimo-watch6r/actions/workflows/pack.yml)
 
-A read-only Python SDK for the Oraimo Watch 6R smartwatch (BLE protocol `MOYOUNG-V2`), plus a fully local personal dashboard: a Python HTTP bridge that owns the only BLE connection, and a Chrome Manifest V3 extension that renders watch data on the New Tab page.
+A Python SDK for the Oraimo Watch 6R smartwatch (BLE protocol `MOYOUNG-V2`), plus a fully local personal dashboard: a Python HTTP bridge that owns the only BLE connection, and a Chrome Manifest V3 extension that renders watch data on the New Tab page.
 
-Nothing is published, hosted, or uploaded anywhere. The bridge binds to `127.0.0.1` only, the extension is never sent to the Chrome Web Store, and every BLE operation is a read.
+**What leaves your machine.** By default nothing. The bridge binds to `127.0.0.1` only and the extension is never sent to the Chrome Web Store. Two things are opt-in:
+
+- **Publishing.** If `bridge/public_secret.txt` exists (PC) or a secret is saved in the Android app, the live heart rate and step count are POSTed every 30 s to `https://eyadmkv.vercel.app/api/watch` with an `X-Secret` header. Each value carries its age, and stale values are dropped (heart rate after 300 s, steps after 900 s). The secret is a single static shared secret, so rotate it if it leaks.
+- **Writes to the watch.** Reads go through an allow-list. The only writes are the heart-rate sensor start/stop trigger (command `0x6D`) and a text notification (command `0x41`, "Send text" and "Find my watch"). No settings writes, watch-face uploads, DFU or OTA.
+
+The Android app (`android/`) is a full client: it also reads battery, goal, device info, settings, past activity, heart-rate history, sleep, workouts and alarms, keeps history in a local SQLite file on the phone, and never uploads that history.
 
 > **Hardware status:** the BLE transport and decoding logic are unit tested against captured payloads, but some decoders (marked *provisional* below) are inferred from a limited number of captures and have not been fully confirmed against the watch. Unavailable data is never faked: the dashboard shows "—", not zero.
 
@@ -190,7 +195,7 @@ To enable it:
 
 ### Data integrity
 
-Unavailable measurements render as "—", never as zero. FEE1 field interpretation and hourly buckets are labelled provisional. Sleep appears only when the watch actually returns records. Raw `FEE1`/`FEA1` payloads, unknown bytes and decode errors are visible in the collapsible diagnostics section. The bridge issues read-only BLE operations only.
+Unavailable measurements render as "—", never as zero. FEE1 field interpretation and hourly buckets are labelled provisional. Sleep appears only when the watch actually returns records. Raw `FEE1`/`FEA1` payloads, unknown bytes and decode errors are visible in the collapsible diagnostics section. The bridge reads through an allow-list; its only writes are the heart-rate trigger and the optional text notification.
 
 ## Packaging & CI
 
@@ -265,7 +270,7 @@ Findings from real captures on one Watch 6R; treat the *provisional* items as be
 
 - The bridge binds to `127.0.0.1` only and validates the Host header, a per-install random token, and the exact extension Origin on every request.
 - The bridge token lives in `bridge/token.txt` and is git-ignored; never commit or share it.
-- The API is read-only with respect to the watch — commands perform BLE reads, and reconnects issue no BLE writes.
+- The API reads through an allow-list. Its only writes to the watch are the heart-rate trigger and text notifications; reconnects issue no BLE writes.
 - The CRX signing key (`*.pem`) is git-ignored; keep it out of the repository and add it only as a GitHub Actions secret.
 
 ## License
