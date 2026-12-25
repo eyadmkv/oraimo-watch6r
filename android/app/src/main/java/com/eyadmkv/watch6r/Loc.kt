@@ -1,0 +1,189 @@
+package com.eyadmkv.watch6r
+
+import android.content.Context
+import java.util.Locale
+
+/**
+ * Two languages, chosen in Settings. English strings are the keys; Arabic is a lookup over them, so a
+ * string that has no translation still shows in English instead of disappearing. Numbers stay Western
+ * in both languages (the user's own rule for this app).
+ */
+object Loc {
+    const val EN = "en"
+    const val AR = "ar"
+
+    var lang: String = EN
+    val rtl: Boolean get() = lang == AR
+
+    fun apply(ctx: Context) {
+        lang = if (Config.language(ctx) == AR) AR else EN
+        Locale.setDefault(if (rtl) Locale("ar", "EG") else Locale.US)
+    }
+
+    fun t(en: String): String = if (lang == AR) ar[en] ?: en else en
+
+    fun t(en: String, vararg args: Any): String = String.format(t(en), *args)
+
+    /**
+     * A day count with its noun, as one string, so the platform's bidi resolves the
+     * order and the Arabic plural is right: 1 يوم, 3-10 أيام, 11+ يومًا.
+     */
+    fun days(n: Int): String = when {
+        lang != AR -> if (n == 1) "1 day" else "$n days"
+        n == 1 -> "يوم"
+        n in 3..10 -> "$n أيام"
+        else -> "$n يومًا"
+    }
+
+    /** Arabic for the strings the app shows. Keys are the English text, placeholders included. */
+    private val ar = mapOf(
+        // tabs and titles
+        "Today" to "اليوم",
+        "History" to "السجل",
+        "Watch" to "الساعة",
+        "Settings" to "الإعدادات",
+        "Watch 6R" to "Watch 6R",
+
+        // status
+        "Connected" to "متصل",
+        "Disconnected" to "غير متصل",
+        "stopped" to "متوقف",
+        "no watch" to "لا ساعة",
+        "battery %d%%" to "البطارية %d%%",
+        "● %s" to "● %s",
+
+        // today
+        "Heart rate" to "نبض القلب",
+        "Steps" to "الخطوات",
+        "Distance" to "المسافة",
+        "Calories" to "السعرات",
+        "Last 7 days · steps" to "آخر 7 أيام · الخطوات",
+        "bpm" to "نبضة/د",
+        "waiting for a reading" to "في انتظار قراءة",
+        "Last hour" to "آخر ساعة",
+        "Last hour   min %d · avg %d · max %d" to "آخر ساعة   أدنى %d · متوسط %d · أقصى %d",
+        "of %s" to "من %s",
+        "steps" to "خطوة",
+        "Start" to "ابدأ",
+        "Stop" to "إيقاف",
+        "Publish now" to "انشر الآن",
+        "no push yet" to "لا نشر بعد",
+        "last push %s" to "آخر نشر %s",
+        "push failed %s" to "فشل النشر %s",
+        "Publishing to %s · %s" to "النشر إلى %s · %s",
+        "Not publishing (off or no secret set)" to "النشر متوقف (مغلق أو لا يوجد مفتاح)",
+        "%d s ago" to "قبل %d ث",
+        "%d min ago" to "قبل %d د",
+        "%d h ago" to "قبل %d س",
+
+        // history
+        "Everything the watch has sent, kept on this phone" to "كل ما أرسلته الساعة، محفوظ على هذا الهاتف",
+        "Heart rate · last 24 h" to "نبض القلب · آخر 24 ساعة",
+        "Daily activity" to "النشاط اليومي",
+        "Steps by bucket today (provisional)" to "الخطوات حسب الفترة اليوم (مبدئي)",
+        "Sleep" to "النوم",
+        "Last night" to "الليلة الماضية",
+        "Night before" to "الليلة قبلها",
+        "Workouts (provisional times)" to "التمارين (أوقات مبدئية)",
+        "Nothing stored yet. Days fill in as the app runs." to "لا شيء محفوظ بعد. تمتلئ الأيام مع تشغيل التطبيق.",
+        "No workouts from the watch yet." to "لا تمارين من الساعة بعد.",
+        "no data from the watch" to "لا بيانات من الساعة",
+        "%d stages" to "%d مراحل",
+        "%s steps · %s · %d kcal" to "%s خطوة · %s · %d سعرة",
+        "no data yet" to "لا بيانات بعد",
+
+        // watch
+        "Battery" to "البطارية",
+        // values the watch reports for its own settings
+        "metric" to "مترية", "imperial" to "إمبراطورية",
+        "24-hour" to "24 ساعة", "12-hour" to "12 ساعة",
+        "arabic" to "العربية", "english" to "الإنجليزية",
+        "left" to "اليسرى", "right" to "اليمنى",
+        "~%s left at this rate" to "~%s متبقيًا بهذا المعدل",
+        "estimate needs a few readings" to "التقدير يحتاج قراءات أكثر",
+        "Device" to "الجهاز",
+        "Watch settings" to "إعدادات الساعة",
+        "Alerts" to "التنبيهات",
+        "Tools" to "أدوات",
+        "Name" to "الاسم",
+        "Manufacturer" to "المصنّع",
+        "Firmware" to "البرنامج الثابت",
+        "Software" to "البرنامج",
+        "Step goal" to "هدف الخطوات",
+        "Units" to "الوحدات",
+        "Time format" to "صيغة الوقت",
+        "Language" to "اللغة",
+        "Dominant hand" to "اليد المستخدمة",
+        "Version" to "الإصدار",
+        "Quick view" to "العرض السريع",
+        "Sedentary reminder" to "تذكير الجلوس",
+        "Breathing light" to "إضاءة التنفس",
+        "Do not disturb" to "عدم الإزعاج",
+        "Move reminder (provisional)" to "تذكير الحركة (مبدئي)",
+        "Alarms" to "المنبهات",
+        "Goal reached" to "بلوغ الهدف",
+        "Battery below 15%" to "البطارية أقل من 15%",
+        "Watch disconnected > 10 min" to "انقطاع الساعة أكثر من 10 دقائق",
+        "on" to "مفعّل",
+        "off" to "مغلق",
+        "none" to "لا شيء",
+        "no answer" to "لا رد",
+        "every %d min, %d steps, %s-%s" to "كل %d دقيقة، %d خطوة، %s-%s",
+        "Text to show on the watch (ASCII, max 120)" to "نص يظهر على الساعة (ASCII، 120 حرفًا كحد أقصى)",
+        "Send text to watch" to "أرسل نصًا إلى الساعة",
+        "Find my watch" to "أوجد ساعتي",
+        "Sync now" to "زامن الآن",
+        "Syncing..." to "جارٍ المزامنة...",
+        "Ring this phone" to "أرنّ هذا الهاتف",
+        "Stop ringing" to "أوقف الرنين",
+        "Texts and Find my watch write a notification to the watch. The watch does not confirm that it displayed it." to
+            "النصوص و«أوجد ساعتي» تكتب إشعارًا على الساعة. الساعة لا تؤكد أنها عرضته.",
+
+        // settings
+        "Appearance" to "المظهر",
+        "Light" to "فاتح",
+        "Dark" to "داكن",
+        "System" to "النظام",
+        "Accent" to "اللون",
+        "Metric" to "متري",
+        "Imperial" to "إمبراطوري",
+        "One accent per screen. Red and amber are meaning, not decoration." to
+            "لون واحد لكل شاشة. الأحمر والكهرماني معناهما ثابت، وليسا زينة.",
+        "Publishing" to "النشر",
+        "Battery optimisation" to "تحسين البطارية",
+        "Diagnostics" to "التشخيص",
+        "About" to "حول",
+        "Unrestricted" to "بلا قيود",
+        "Restricted" to "مقيّد",
+        "Live to %s" to "يعمل إلى %s",
+        "Off" to "مغلق",
+        "Last sync %s" to "آخر مزامنة %s",
+        "never" to "أبدًا",
+        "Publish to website" to "النشر إلى الموقع",
+        "Endpoint" to "العنوان",
+        "Secret" to "المفتاح",
+        "saved, encrypted" to "محفوظ ومشفّر",
+        "not set" to "غير مضبوط",
+        "Replace secret" to "استبدل المفتاح",
+        "Save" to "احفظ",
+        "New secret (same as bridge/public_secret.txt)" to "مفتاح جديد (مثل bridge/public_secret.txt)",
+        "The secret is stored encrypted with the Android Keystore and is never shown again." to
+            "المفتاح محفوظ مشفّرًا بمخزن مفاتيح أندرويد ولا يظهر مرة أخرى.",
+        "Live" to "البث",
+        "Keep heart-rate sensor running" to "أبقِ مستشعر النبض يعمل",
+        "Pause heart rate when battery < 20%" to "أوقف النبض عندما تقل البطارية عن 20%",
+        "Step refresh: every %d s" to "تحديث الخطوات: كل %d ث",
+        "Start when phone boots" to "ابدأ عند تشغيل الهاتف",
+        "Watch buttons control phone media" to "أزرار الساعة تتحكم بوسائط الهاتف",
+        "History stays on this phone only. Only live heart rate and steps are published." to
+            "السجل على هذا الهاتف فقط. يُنشر النبض والخطوات الحيّة فقط.",
+        "Copy output" to "انسخ المخرجات",
+        "Clear history" to "امسح السجل",
+        "Copied" to "تم النسخ",
+        "Licence" to "الرخصة",
+        "Source" to "المصدر",
+        "MIT licence. The app talks to the watch over Bluetooth and publishes only what you turn on." to
+            "رخصة MIT. يتحدث التطبيق مع الساعة عبر البلوتوث ولا ينشر إلا ما تشغله.",
+        "%s steps" to "%s خطوة",
+    )
+}

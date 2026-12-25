@@ -57,6 +57,12 @@ class ScreenshotTest {
         return found
     }
 
+    private fun findByTag(v: View, tag: String): View? {
+        if (v.tag == tag) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findByTag(v.getChildAt(i), tag)?.let { return it }
+        return null
+    }
+
     @Test fun screens() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = HistoryDb(ctx); seed(db)
@@ -75,12 +81,45 @@ class ScreenshotTest {
         }
         Status.set("connected")
         com.eyadmkv.watch6r.Config.setPublishEnabled(ctx, true)
+        Config.setAppearance(ctx, Appearance.LIGHT)
+        Config.setLanguage(ctx, Loc.EN)
+        Config.setAccent(ctx, Accents.default.key)
         val c = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = c.get()
-        for ((i, t) in listOf("Today", "History", "Watch", "Settings").withIndex()) {
+        for ((i, t) in listOf("Today", "History", "Watch").withIndex()) {
             findText(a.window.decorView, t)!!.performClick()
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            shot(a, "${i + 1}-${t.lowercase()}")
+            shot(a, "${i + 1}-${t.lowercase()}-light")
         }
+        findByTag(a.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(a, "4-settings-light")
+
+        // Dark appearance and a second accent, then Arabic: the same screens, rebuilt.
+        Config.setAppearance(ctx, Appearance.DARK)
+        Config.setAccent(ctx, "teal")
+        val d = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(d, "5-today-dark-teal")
+        findByTag(d.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(d, "6-settings-dark-teal")
+
+        Config.setAppearance(ctx, Appearance.LIGHT)
+        Config.setLanguage(ctx, Loc.AR)
+        val r = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "7-today-ar")
+        // The Watch tab carries the days-left line, where an Arabic day count shows
+        // both its plural and its digit order.
+        findByTag(r.window.decorView, "tab-2")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "8-watch-ar")
+        findByTag(r.window.decorView, "tab-0")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(r.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "9-settings-ar")
+        Config.setLanguage(ctx, Loc.EN)
     }
 }

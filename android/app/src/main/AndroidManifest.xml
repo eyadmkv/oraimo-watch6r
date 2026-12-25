@@ -22,6 +22,7 @@
     <application
         android:allowBackup="false"
         android:label="Watch 6R"
+        android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity

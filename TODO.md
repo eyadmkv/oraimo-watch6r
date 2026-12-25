@@ -5,6 +5,8 @@ Status as of 2026-12-02 (Android app rewritten; Python/bridge/extension unchange
 ## Android app (android/)
 
 - [x] Today / History / Watch / Settings tabs, local SQLite history, Keystore-encrypted secret
+- [x] Settings redesign: light/dark/system, six accents, English/Arabic with RTL, metric/imperial; v2.1.0
+- [x] CI caches Robolectric's android-all jar (keyed on 4.14.1) with a retry fallback
 - [x] Battery, step goal, device info and settings, yesterday's activity, hourly steps, heart-rate history, sleep, workouts, alarms
 - [x] Send text, find my watch (text ping), find my phone, watch media buttons, goal/battery/disconnect alerts, start on boot
 - [x] Publisher payload parity with `bridge/public_publisher.py` (unit-tested against Python-generated values)

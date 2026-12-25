@@ -7,7 +7,7 @@ Android counterpart of `bridge/`. It owns the watch's BLE connection on the phon
 - **Today**: heart rate with the last hour, steps ring against the goal, distance, calories, last 7 days, Publish now, Start/Stop.
 - **History**: 24 h heart rate, daily activity, steps by bucket (provisional), sleep, workouts.
 - **Watch**: battery with history and days-left estimate, device info, watch settings, alerts, tools (send text, find my watch, sync now, ring this phone).
-- **Settings**: publishing (endpoint, encrypted secret), live options (heart-rate sensor, battery guard, step interval, start on boot, media buttons), battery optimisation, data, diagnostics.
+- **Settings**: appearance (light / dark / follow the system), one of six accents, language (English / Arabic, full RTL), units (metric / imperial), then publishing (endpoint, encrypted secret), battery optimisation, diagnostics and about. Alert toggles stay on the Watch tab.
 
 ## What it reads and writes
 

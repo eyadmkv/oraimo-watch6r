@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -20,26 +19,32 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Four tabs: Today, History, Watch, Settings. */
+/**
+ * Three tabs: Today, History, Watch. Settings is a pushed screen behind the gear in the Today header,
+ * and Publishing, Diagnostics and About are pushed from Settings. Changing appearance, accent,
+ * language or units recreates the activity so every view is rebuilt against the new palette.
+ */
 class MainActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var db: HistoryDb
-    private lateinit var screens: List<Screen>
-    private val views = ArrayList<View>()
-    private val tabs = ArrayList<TextView>()
+    private lateinit var tabs: List<Screen>
     private lateinit var content: FrameLayout
+    private lateinit var bar: LinearLayout
+    private val tabViews = ArrayList<TextView>()
+    private val pushed = ArrayList<Screen>()
+    private val built = HashMap<Screen, View>()
     private var current = 0
     private var uiJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Theme.apply(this)
         ui = Ui(this)
         db = HistoryDb(this)
-        screens = listOf(
-            TodayScreen(this, ui, db) { startOrStop() },
+        tabs = listOf(
+            TodayScreen(this, ui, db, { startOrStop() }, { openSettings() }),
             HistoryScreen(this, ui, db),
             WatchScreen(this, ui, db),
-            SettingsScreen(this, ui, db) { if (Config.wantRunning(this)) launchService(restart = true) },
         )
         val pad = ui.dp(16)
         val root = LinearLayout(this).apply {
@@ -52,30 +57,85 @@ class MainActivity : Activity() {
             }
         }
         content = FrameLayout(this)
-        screens.forEach { s ->
-            val v = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(s.build().also { it.setPadding(pad, pad, pad, pad + ui.dp(8)) }) }
-            views += v; content.addView(v)
+        tabs.forEach { s ->
+            val v = scrollFor(s)
+            built[s] = v
+            content.addView(v)
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        val bar = LinearLayout(this).apply { setBackgroundColor(Colors.CARD) }
-        screens.forEachIndexed { i, s ->
-            val t = TextView(this).apply { text = s.title; textSize = 13f; gravity = Gravity.CENTER; setPadding(0, ui.dp(14), 0, ui.dp(14)); setOnClickListener { select(i) } }
-            tabs += t; bar.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        bar = LinearLayout(this).apply { setBackgroundColor(Colors.CARD) }
+        tabs.forEachIndexed { i, s ->
+            val t = TextView(this).apply {
+                tag = "tab-$i"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(0, ui.dp(14), 0, ui.dp(14))
+                setOnClickListener { select(i) }
+            }
+            tabViews += t; bar.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         }
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        root.layoutDirection = if (Loc.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         setContentView(root)
+        window.decorView.layoutDirection = if (Loc.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        root.requestLayout()
         select(0)
+    }
+
+    private fun scrollFor(s: Screen): View = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        setBackgroundColor(Colors.BG)
+        val pad = ui.dp(16)
+        addView(s.build().also { it.setPadding(pad, pad, pad, pad + ui.dp(8)) })
+    }
+
+    private fun viewOf(s: Screen): View = built.getOrPut(s) {
+        val v = scrollFor(s)
+        content.addView(v)
+        v
     }
 
     private fun select(i: Int) {
         current = i
-        views.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
-        tabs.forEachIndexed { k, t ->
-            t.text = (if (k == i) "\u25CF " else "") + screens[k].title
-            t.setTextColor(if (k == i) Colors.GREEN else Colors.MUTED)
-            t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        pushed.clear()
+        show()
+    }
+
+    private fun show() {
+        val top = pushed.lastOrNull()
+        tabs.forEachIndexed { k, s -> built[s]?.visibility = if (top == null && k == current) View.VISIBLE else View.GONE }
+        pushed.forEach { s -> viewOf(s).visibility = if (s === top) View.VISIBLE else View.GONE }
+        built[tabs[current]]?.visibility = if (top == null) View.VISIBLE else View.GONE
+        bar.visibility = if (top == null) View.VISIBLE else View.GONE
+        tabViews.forEachIndexed { k, t ->
+            val on = k == current && top == null
+            t.text = tabs[k].title
+            t.setTextColor(if (on) Colors.ACCENT else Colors.MUTED)
+            t.typeface = ui.face(on)
         }
-        screens[i].render(AppState.data.value)
+        if (top != null) top.render(AppState.data.value) else tabs[current].render(AppState.data.value)
+    }
+
+    private fun push(s: Screen) {
+        pushed.add(s)
+        show()
+    }
+
+    private fun pop() {
+        if (pushed.isNotEmpty()) pushed.removeAt(pushed.size - 1)
+        show()
+    }
+
+    private fun openSettings() {
+        push(SettingsScreen(this, ui, db, onBack = { pop() }, onChanged = { recreate() },
+            onPublishing = { push(PublishingScreen(this, ui, db, onBack = { pop() }, onSaveRestart = { if (Config.wantRunning(this)) launchService(restart = true) })) },
+            onDiagnostics = { push(DiagnosticsScreen(this, ui, db, onBack = { pop() })) },
+            onAbout = { push(AboutScreen(this, ui, db, onBack = { pop() })) }))
+    }
+
+    @Deprecated("Plain Activity: the back button is the system back.")
+    override fun onBackPressed() {
+        if (pushed.isNotEmpty()) pop() else super.onBackPressed()
     }
 
     private fun barInsets(insets: WindowInsets): Pair<Int, Int> =
@@ -85,11 +145,10 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         uiJob = CoroutineScope(Dispatchers.Main).launch {
-            launch {
-                while (true) { // once a second so the "s ago" values tick
-                    screens[current].render(AppState.data.value)
-                    delay(1_000)
-                }
+            while (true) { // once a second so the "s ago" values tick
+                val top = pushed.lastOrNull()
+                if (top != null) top.render(AppState.data.value) else tabs[current].render(AppState.data.value)
+                delay(1_000)
             }
         }
     }

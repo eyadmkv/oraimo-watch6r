@@ -51,6 +51,20 @@ object Config {
     fun lastGoalAlertDay(c: Context): String = p(c).getString("goal_day", "") ?: ""
     fun setLastGoalAlertDay(c: Context, d: LocalDate) = p(c).edit().putString("goal_day", d.toString()).apply()
 
+    // Appearance, accent, language and units. A change to any of these recreates the activity.
+    fun appearance(c: Context) = p(c).getString("appearance", Appearance.SYSTEM) ?: Appearance.SYSTEM
+    fun setAppearance(c: Context, v: String) = p(c).edit().putString("appearance", v).apply()
+
+    fun accent(c: Context) = p(c).getString("accent", Accents.default.key) ?: Accents.default.key
+    fun setAccent(c: Context, v: String) = p(c).edit().putString("accent", v).apply()
+
+    fun language(c: Context) = p(c).getString("language", Loc.EN) ?: Loc.EN
+    fun setLanguage(c: Context, v: String) = p(c).edit().putString("language", v).apply()
+
+    fun units(c: Context) = p(c).getString("units", UnitSystem.METRIC) ?: UnitSystem.METRIC
+    fun setUnits(c: Context, v: String) = p(c).edit().putString("units", v).apply()
+    fun imperial(c: Context) = units(c) == UnitSystem.IMPERIAL
+
     fun mediaKeys(c: Context) = p(c).getBoolean("media_keys", true)
     fun setMediaKeys(c: Context, v: Boolean) = p(c).edit().putBoolean("media_keys", v).apply()
 }
