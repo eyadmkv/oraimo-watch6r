@@ -64,5 +64,17 @@
             android:name=".WatchService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Phone notifications on the band. The system binds this, so it is exported and guarded by
+             the listener permission; the user turns it on in Settings and picks the apps there. -->
+        <service
+            android:name=".NotificationForwarder"
+            android:exported="true"
+            android:label="Watch notifications"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

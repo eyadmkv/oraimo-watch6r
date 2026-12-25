@@ -89,6 +89,14 @@ object Config {
     fun mapping(c: Context, e: Protocol.WatchEvent): Mapping =
         Mapping.decode(p(c).getString("map_${e.name}", null), ButtonMap.default(e, mediaKeys(c)))
     fun setMapping(c: Context, e: Protocol.WatchEvent, m: Mapping) = p(c).edit().putString("map_${e.name}", m.encode()).apply()
+
+    // Phone notifications forwarded to the band.
+    fun forwardNotifications(c: Context) = p(c).getBoolean("fwd_notify", false)
+    fun setForwardNotifications(c: Context, v: Boolean) = p(c).edit().putBoolean("fwd_notify", v).apply()
+
+    /** The apps the user picked; empty means every app except this one. */
+    fun forwardedApps(c: Context): Set<String> = p(c).getStringSet("fwd_apps", emptySet()) ?: emptySet()
+    fun setForwardedApps(c: Context, v: Set<String>) = p(c).edit().putStringSet("fwd_apps", v).apply()
 }
 
 /** Everything the screens show. One immutable snapshot so the UI can never see half an update. */
