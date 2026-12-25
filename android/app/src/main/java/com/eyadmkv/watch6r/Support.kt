@@ -126,6 +126,7 @@ object Config {
         Mapping.decode(p(c).getString("map_${e.name}", null), ButtonMap.default(e, mediaKeys(c)))
     fun setMapping(c: Context, e: Protocol.WatchEvent, m: Mapping) = p(c).edit().putString("map_${e.name}", m.encode()).apply()
 
+
     // Phone notifications forwarded to the band.
     fun forwardNotifications(c: Context) = p(c).getBoolean("fwd_notify", false)
     fun setForwardNotifications(c: Context, v: Boolean) = p(c).edit().putBoolean("fwd_notify", v).apply()
@@ -133,6 +134,17 @@ object Config {
     /** The apps the user picked; empty means every app except this one. */
     fun forwardedApps(c: Context): Set<String> = p(c).getStringSet("fwd_apps", emptySet()) ?: emptySet()
     fun setForwardedApps(c: Context, v: Set<String>) = p(c).edit().putStringSet("fwd_apps", v).apply()
+
+    /**
+     * What the second frame of a double-press does, or null when the control has none. Null means the
+     * second press does exactly what the first one did, which is how the app behaved before this
+     * existed: a double-tap on "next" still skips two tracks unless the user maps something else.
+     */
+    fun doubleMapping(c: Context, e: Protocol.WatchEvent): Mapping? =
+        p(c).getString("map2_${e.name}", null)?.let { Mapping.decode(it, mapping(c, e)) }
+    fun setDoubleMapping(c: Context, e: Protocol.WatchEvent, m: Mapping) =
+        p(c).edit().putString("map2_${e.name}", m.encode()).apply()
+    fun clearDoubleMapping(c: Context, e: Protocol.WatchEvent) = p(c).edit().remove("map2_${e.name}").apply()
 }
 
 /** Everything the screens show. One immutable snapshot so the UI can never see half an update. */

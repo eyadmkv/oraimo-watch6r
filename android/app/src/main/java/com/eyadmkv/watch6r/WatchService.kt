@@ -204,10 +204,16 @@ class WatchService : Service() {
     /** Wall-clock ms of the previous 0x67 transport frame, for the measured double-tap gap. */
     private var lastTransportMs = 0L
 
+    /** Two frames of the same operation inside DoublePress.WINDOW_MS are one double-press. */
+    private val doublePress = DoublePressDetector()
+
     /** Hex of every unhandled packet already logged, so a repeat is silent. */
     private val seenUnknown = java.util.Collections.synchronizedSet(HashSet<String>())
 
     private suspend fun session(link: GattLink, pub: Publisher?) = coroutineScope {
+        // A gap measured on the old connection must not decide the first press on the new one.
+        doublePress.reset()
+        lastTransportMs = 0L
         val ws = WatchSession(link) { packet ->
             // A blood-oxygen or stress reading the band took on its own arrives here, not as a reply
             // to anything this app sent: 0x6B carries the percent, 0xB9 11 00 the stress score.
@@ -236,17 +242,19 @@ class WatchService : Service() {
             }
             val event = if (vital) null else Protocol.decodeWatchEvent(packet.raw)
             if (event != null) {
+                val now = System.currentTimeMillis()
+                val double = doublePress.isDouble(event, now)
                 // Timestamp every 0x67 transport frame and log the gap since the previous one:
                 // the double-press window has to come from a measured tap gap, not a guess.
                 if (packet.raw.size == 6 && packet.raw[4] == 0x67.toByte()) {
-                    val now = System.currentTimeMillis()
                     val gap = if (lastTransportMs == 0L) -1 else now - lastTransportMs
                     lastTransportMs = now
-                    Status.log("0x67 arg 0x%02x  %s".format(
+                    Status.log("0x67 arg 0x%02x  %s%s".format(
                         packet.raw[5].toInt() and 0xFF,
-                        if (gap < 0) "first frame" else "$gap ms since the previous one"))
+                        if (gap < 0) "first frame" else "$gap ms since the previous one",
+                        if (double) "  double-press" else ""))
                 }
-                phone.handle(event)
+                phone.handle(event, double)
             }
             // A chatty link sends the same unhandled packet over and over; log each distinct
             // one once, so the log stays readable and the first sight of a new one still shows.

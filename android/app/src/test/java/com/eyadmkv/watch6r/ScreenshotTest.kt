@@ -124,6 +124,8 @@ class ScreenshotTest {
         Config.setAppearance(ctx, Appearance.LIGHT)
         Config.setLanguage(ctx, Loc.EN)
         Config.setAccent(ctx, Accents.default.key)
+        // One control with its own double-press action, so the Buttons render shows the second line.
+        Config.setDoubleMapping(ctx, Protocol.WatchEvent.NEXT_TRACK, Mapping(PhoneAction.RING))
         val c = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = c.get()
         for ((i, t) in listOf("Today", "History", "Watch").withIndex()) {

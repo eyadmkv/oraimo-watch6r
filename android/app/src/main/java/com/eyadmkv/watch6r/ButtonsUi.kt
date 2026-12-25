@@ -11,35 +11,79 @@ import android.view.View
 
 private fun tr(en: String, ar: String) = if (Loc.rtl) ar else en
 
-/** One row per watch control, then the taught ones; tap to choose what it does on the phone. */
+/**
+ * One row per watch control, plus the taught ones. Tapping a control opens a sheet with its single
+ * press, its double press, and the way to take the double press away again; a control that has a
+ * double press shows it as a second line under the row, so the two are never confused.
+ */
 fun buttonsCard(act: Activity, ui: Ui): View {
     val card = ui.card()
     fun rebuild() {
         card.removeAllViews()
-        fun row(label: String, value: String, onClick: () -> Unit) = card.addView(ui.kv(label, value).apply {
-            minimumHeight = ui.dp(48); gravity = Gravity.CENTER_VERTICAL; setOnClickListener { onClick() }
-        }, ui.lp())
         card.addView(ui.caps(tr("Watch buttons", "أزرار الساعة")), ui.lp())
-        Protocol.WatchEvent.values().forEach { event ->
-            row(Loc.t(ButtonMap.label(event)), describe(act, Config.mapping(act, event))) {
-                chooseAction(act, ButtonMap.label(event)) { m -> Config.setMapping(act, event, m); rebuild(); askPermission(act, m.action) }
-            }
-        }
+        card.addView(ui.text(Loc.t("Tap a control to set what a single press does, or give it a different action for a double press."), 12f, Colors.MUTED), ui.lp())
+        Protocol.WatchEvent.values().forEach { event -> card.addView(controlRow(act, ui, event) { rebuild() }, ui.lp()) }
         Config.taught(act).forEach { t ->
-            row(t.name, describe(act, t.mapping)) {
-                AlertDialog.Builder(act).setTitle(t.name)
-                    .setItems(arrayOf(tr("Change action", "غيّر الإجراء"), tr("Remove", "احذف"))) { _, i ->
-                        if (i == 0) chooseAction(act, t.name) { m ->
-                            Config.setTaught(act, Config.taught(act).map { if (it.hex == t.hex) it.copy(mapping = m) else it })
-                            rebuild(); askPermission(act, m.action)
-                        } else { Config.setTaught(act, Config.taught(act).filter { it.hex != t.hex }); rebuild() }
-                    }.show()
-            }
+            card.addView(ui.kv(t.name, describe(act, t.mapping)).apply {
+                minimumHeight = ui.dp(48); gravity = Gravity.CENTER_VERTICAL
+                setOnClickListener {
+                    AlertDialog.Builder(act).setTitle(t.name)
+                        .setItems(arrayOf(tr("Change action", "غيّر الإجراء"), tr("Remove", "احذف"))) { _, i ->
+                            if (i == 0) chooseAction(act, t.name) { m ->
+                                Config.setTaught(act, Config.taught(act).map { if (it.hex == t.hex) it.copy(mapping = m) else it })
+                                rebuild(); askPermission(act, m.action)
+                            } else { Config.setTaught(act, Config.taught(act).filter { it.hex != t.hex }); rebuild() }
+                        }.show()
+                }
+            }, ui.lp())
         }
-        row(tr("Teach a button", "علّم زرًا جديدًا"), "+") { teach(act) { rebuild() } }
+        card.addView(ui.kv(tr("Teach a button", "علّم زرًا جديدًا"), "+").apply {
+            minimumHeight = ui.dp(48); gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { teach(act) { rebuild() } }
+        }, ui.lp())
     }
     rebuild()
     return card
+}
+
+private fun controlRow(act: Activity, ui: Ui, event: Protocol.WatchEvent, done: () -> Unit): View {
+    val single = ui.kv(Loc.t(ButtonMap.label(event)), describe(act, Config.mapping(act, event)))
+    val second = ui.text("", 12f, Colors.MUTED).apply {
+        setPadding(0, 0, 0, ui.dp(8))
+        visibility = View.GONE
+    }
+    fun refresh() {
+        (single.getChildAt(1) as android.widget.TextView).text = describe(act, Config.mapping(act, event))
+        val d = Config.doubleMapping(act, event)
+        second.text = d?.let { Loc.t("Double press: %s", describe(act, it)) } ?: ""
+        second.visibility = if (d == null) View.GONE else View.VISIBLE
+    }
+    return android.widget.LinearLayout(act).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        isClickable = true; isFocusable = true
+        addView(single, android.widget.LinearLayout.LayoutParams(-1, -2))
+        addView(second, android.widget.LinearLayout.LayoutParams(-1, -2))
+        setOnClickListener { choosePress(act, event) { refresh(); done() } }
+        refresh()
+    }
+}
+
+/** Single press, double press, or take the double-press action away again. */
+private fun choosePress(act: Activity, event: Protocol.WatchEvent, done: () -> Unit) {
+    val hasDouble = Config.doubleMapping(act, event) != null
+    val items = buildList {
+        add(Loc.t("Single press"))
+        add(Loc.t("Double press"))
+        if (hasDouble) add(Loc.t("Remove the double-press action"))
+    }
+    AlertDialog.Builder(act).setTitle(ButtonMap.label(event))
+        .setItems(items.toTypedArray()) { _, i ->
+            when (i) {
+                0 -> chooseAction(act, ButtonMap.label(event)) { m -> Config.setMapping(act, event, m); done(); askPermission(act, m.action) }
+                1 -> chooseAction(act, ButtonMap.label(event)) { m -> Config.setDoubleMapping(act, event, m); done(); askPermission(act, m.action) }
+                else -> { Config.clearDoubleMapping(act, event); done() }
+            }
+        }.show()
 }
 
 private fun teach(act: Activity, saved: () -> Unit) {

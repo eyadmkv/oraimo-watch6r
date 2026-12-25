@@ -317,6 +317,7 @@ object Loc {
             "رخصة MIT. يتحدث التطبيق مع الساعة عبر البلوتوث ولا ينشر إلا ما تشغله.",
         "%s steps" to "%s خطوة",
 
+
         // phone notifications
         "Phone notifications" to "إشعارات الهاتف",
         "Send phone notifications to the watch" to "أرسل إشعارات الهاتف إلى الساعة",
@@ -330,5 +331,13 @@ object Loc {
         "Which apps are forwarded?" to "أي التطبيقات تُرسل؟",
         "One line per notification: the app name and the title, up to 120 Latin letters. Ongoing notifications and this app's own alerts are never sent." to
             "سطر واحد لكل إشعار: اسم التطبيق والعنوان، حتى 120 حرفًا لاتينيًا. الإشعارات المستمرة وإشعارات هذا التطبيق لا تُرسل أبدًا.",
+
+        // buttons: double press
+        "Tap a control to set what a single press does, or give it a different action for a double press." to
+            "اضغط على أي زر لتحديد ما يفعله الضغط مرة واحدة، أو أعطه فعلًا آخر للضغط مرتين.",
+        "Single press" to "ضغطة واحدة",
+        "Double press" to "ضغطتان",
+        "Double press: %s" to "ضغطتان: %s",
+        "Remove the double-press action" to "احذف فعل الضغطتين",
     )
 }
