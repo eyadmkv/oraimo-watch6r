@@ -76,11 +76,7 @@ class MainActivity : ComponentActivity() {
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
         root.layoutDirection = if (Loc.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         setContentView(root)
-        // Light theme needs dark icons; dark theme must clear the flags or it keeps dark icons on a
-        // dark bar. Both paths are explicit so a recreate in either direction lands correctly.
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = if (Colors.dark) 0
-            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        applySystemBars()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when (current) {
@@ -112,6 +108,22 @@ class MainActivity : ComponentActivity() {
             val body = card.parent as View
             scroll.smoothScrollTo(0, body.top + card.top)
         }
+    }
+
+    /**
+     * Light theme needs dark icons, dark theme must clear the flags. Called from onCreate and from
+     * onResume, so every path into a visible activity - first launch, a recreate after a uiMode
+     * change, coming back from another app - sets the icons to match the mode it is now in.
+     */
+    private fun applySystemBars() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (Colors.dark) 0
+            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applySystemBars()
     }
 
     private fun barInsets(insets: WindowInsets): Pair<Int, Int> =
