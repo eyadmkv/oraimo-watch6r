@@ -90,7 +90,8 @@ class MainActivity : ComponentActivity() {
             }
         })
         // A rebuild for a theme or language change must not lose the user's place.
-        select(pendingTab.coerceIn(0, screens.lastIndex))
+        // The first screen is placed, never animated: the app opens on it, it does not arrive.
+        select(pendingTab.coerceIn(0, screens.lastIndex), animate = false)
         views.getOrNull(pendingTab)?.let { v -> v.post { (v as? android.widget.ScrollView)?.scrollTo(0, pendingScroll) } }
     }
 
@@ -106,9 +107,11 @@ class MainActivity : ComponentActivity() {
 
 
 
-    private fun select(i: Int) {
+    private fun select(i: Int, animate: Boolean = true) {
+        val from = current
+        val inView = views[i]
+        val outView = views.getOrNull(from)?.takeIf { it !== inView && it.visibility == View.VISIBLE }
         current = i
-        views.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
         tabs.forEachIndexed { k, t ->
             t.text = (if (k == i) "\u25CF " else "") + screens[k].title
             // The active tab is the accent, never the steps green: green is a meaning, a tab is not.
@@ -116,6 +119,75 @@ class MainActivity : ComponentActivity() {
             t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         screens[i].render(AppState.data.value)
+        // The outgoing view stays alive for the length of the move, so the two can overlap.
+        if (outView == null || !animate || animatorOff()) { showOnly(i); return }
+        when {
+            i >= 3 -> pushIn(outView, inView)
+            from >= 3 -> pushOut(outView, inView)
+            else -> tabSwitch(outView, inView)
+        }
+    }
+
+    /** No animation: hide everything but [i] and clear whatever a half-finished move left behind. */
+    private fun showOnly(i: Int) {
+        views.forEachIndexed { k, v ->
+            v.animate().cancel()
+            v.visibility = if (k == i) View.VISIBLE else View.GONE
+            v.alpha = 1f; v.translationX = 0f; v.scaleX = 1f; v.scaleY = 1f
+        }
+    }
+
+    /**
+     * Animation length in milliseconds, scaled by the system animator duration so "remove animations"
+     * in the accessibility settings turns these off rather than leaving them running.
+     */
+    private fun dur(ms: Long): Long {
+        val scale = try {
+            android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        } catch (e: Exception) { 1f }
+        return if (scale <= 0f) 0L else (ms * scale).toLong().coerceAtLeast(1L)
+    }
+
+    /** Animations turned off in the accessibility settings: place the screen instead of moving it. */
+    private fun animatorOff(): Boolean = dur(1) == 0L
+
+    private fun screenWidth(): Int = content.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+
+    /** Tab to tab: a short fade with a 12 dp lift, the incoming side taking the longer of the two. */
+    private fun tabSwitch(out: View, inn: View) {
+        val d = (ui.dp(12) * (if (Loc.rtl) -1 else 1)).toFloat()
+        inn.animate().cancel(); out.animate().cancel()
+        inn.visibility = View.VISIBLE
+        inn.alpha = 0f; inn.translationX = d; inn.scaleX = 1f; inn.scaleY = 1f
+        inn.animate().alpha(1f).translationX(0f).setDuration(dur(200)).start()
+        out.animate().alpha(0f).translationX(-d).setDuration(dur(120)).withEndAction {
+            // A fast second tap may already have brought this view back.
+            if (current != views.indexOf(out)) { out.visibility = View.GONE }
+            out.alpha = 1f; out.translationX = 0f
+        }.start()
+    }
+
+    /** Onto a pushed screen: it slides over, the screen underneath dims and steps back. */
+    private fun pushIn(out: View, inn: View) {
+        val dir = if (Loc.rtl) -1 else 1
+        inn.animate().cancel(); out.animate().cancel()
+        inn.visibility = View.VISIBLE
+        inn.alpha = 1f; inn.scaleX = 1f; inn.scaleY = 1f; inn.translationX = screenWidth().toFloat() * dir
+        inn.animate().translationX(0f).setDuration(dur(280)).start()
+        out.animate().alpha(0.9f).scaleX(0.96f).scaleY(0.96f).setDuration(dur(280)).start()
+    }
+
+    /** Back off a pushed screen: it slides away and the screen underneath comes back up to size. */
+    private fun pushOut(out: View, inn: View) {
+        val dir = if (Loc.rtl) -1 else 1
+        inn.animate().cancel(); out.animate().cancel()
+        inn.visibility = View.VISIBLE
+        inn.alpha = 0.9f; inn.scaleX = 0.96f; inn.scaleY = 0.96f; inn.translationX = 0f
+        inn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(dur(280)).start()
+        out.animate().translationX(screenWidth().toFloat() * dir).setDuration(dur(280)).withEndAction {
+            if (current != views.indexOf(out)) { out.visibility = View.GONE }
+            out.translationX = 0f
+        }.start()
     }
 
     private fun openHistory(section: String) {

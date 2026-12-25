@@ -97,6 +97,9 @@ class ScreenshotTest {
             )
         }
         Status.set("connected")
+        // Renders are still frames: with the system animator off, every screen is placed at once
+        // instead of being caught mid-slide.
+        android.provider.Settings.Global.putFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         com.eyadmkv.watch6r.Config.setPublishEnabled(ctx, true)
         Config.setAppearance(ctx, Appearance.LIGHT)
         Config.setLanguage(ctx, Loc.EN)
