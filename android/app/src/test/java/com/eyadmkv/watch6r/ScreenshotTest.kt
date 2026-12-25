@@ -69,7 +69,7 @@ class ScreenshotTest {
         Config.setSecret(ctx, "")
         AppState.update {
             WatchData(
-                connected = true, watchName = "oraimo Watch 6R_5947", hr = 72, hrAtMs = AppState.now() - 3000,
+                connected = true, watchName = "oraimo Watch 6R_5947", lastSyncAtMs = AppState.wallNow() - 240_000, hr = 72, hrAtMs = AppState.wallNow() - 3000,
                 steps = 6603, stepsAtMs = AppState.now(), distanceM = 4800, calories = 271, battery = 87, goal = 8000,
                 manufacturer = "MOYOUNG-V2", firmware = "JLQFNLKV3.5", software = "823-8AW4-1.3.0",
                 hourlyToday = HourlyActivity(0, listOf(0, 0, 0, 0, 0, 0, 120, 540, 800, 400, 300, 650, 900, 700, 500, 800, 1100, 600, 193, 0, 0, 0, 0, 0)),

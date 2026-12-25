@@ -24,7 +24,10 @@ class LocTest {
             "Language", "Units", "Metric", "Imperial", "Publishing", "Battery optimisation",
             "Diagnostics", "About", "Sleep", "Battery", "Device", "Watch settings", "Alerts", "Tools",
             "Connected", "stopped", "no data from the watch", "Copy output", "Clear history",
-            "One accent per screen. Red and amber are meaning, not decoration.",
+            "Not publishing", "Add a secret to publish", "Secret (the same one the bridge uses)",
+            "Synced %s", "Not synced yet", "just now", "yesterday %s", "Resting %d · last 24 h",
+            "Collecting readings", "No sleep recorded", "Steps by bucket today", "Workouts",
+            "Move reminder",
         )
         for (k in keys) {
             val v = Loc.t(k)

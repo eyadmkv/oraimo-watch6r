@@ -11,7 +11,12 @@ import java.time.ZoneId
  * history, sleep, workouts and alarms. Each step is independent: a command the watch does not answer
  * (sleep, alarms and workouts have never returned data on the author's watch) is skipped, never fatal.
  */
-class WatchSync(private val link: GattLink, private val session: WatchSession, private val db: HistoryDb) {
+class WatchSync(
+    private val link: GattLink,
+    private val session: WatchSession,
+    private val db: HistoryDb,
+    private val ctx: android.content.Context,
+) {
     private val zone: ZoneId = ZoneId.systemDefault()
 
     private suspend fun <T> step(label: String, block: suspend () -> T?): T? = try {
@@ -70,16 +75,24 @@ class WatchSync(private val link: GattLink, private val session: WatchSession, p
             }
             if (blocks.isNotEmpty()) AppState.update { it.copy(hrBlocks = blocks) }
 
-            step("sleep today") { session.query(50, timeoutMs = 4_000)?.let { Decoders.sleepStages(it) } }?.let { st ->
-                db.putSleep(today, st); AppState.update { it.copy(sleepToday = st) }
-            }
-            step("sleep yesterday") { session.query(51, byteArrayOf(3), 4_000)?.let { Decoders.pastSleep(it, 3) } }?.let { st ->
-                db.putSleep(today.minusDays(1), st); AppState.update { it.copy(sleepYesterday = st) }
+            // The band has never answered the sleep query. Ask on every sync while it answers,
+            // then once a day, so a sync is not two wasted round trips per connection.
+            if (Config.sleepDue(ctx)) {
+                var gotSleep = false
+                step("sleep today") { session.query(50, timeoutMs = 4_000)?.let { Decoders.sleepStages(it) } }?.let { st ->
+                    gotSleep = true
+                    db.putSleep(today, st); AppState.update { it.copy(sleepToday = st) }
+                }
+                step("sleep yesterday") { session.query(51, byteArrayOf(3), 4_000)?.let { Decoders.pastSleep(it, 3) } }?.let { st ->
+                    gotSleep = true
+                    db.putSleep(today.minusDays(1), st); AppState.update { it.copy(sleepYesterday = st) }
+                }
+                Config.noteSleepAsk(ctx, System.currentTimeMillis(), gotSleep)
             }
             step("workouts") { session.query(55, timeoutMs = 4_000)?.let { Decoders.workouts(it) } }?.let { w ->
                 db.putWorkouts(w); AppState.update { it.copy(workouts = db.workouts()) }
             }
-            AppState.update { it.copy(lastSyncAtMs = AppState.now()) }
+            AppState.update { it.copy(lastSyncAtMs = AppState.wallNow()) }
             Status.log("sync done")
         } finally {
             AppState.update { it.copy(syncing = false) }

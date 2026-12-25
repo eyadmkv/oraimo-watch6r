@@ -65,6 +65,20 @@ object Config {
     fun setUnits(c: Context, v: String) = p(c).edit().putString("units", v).apply()
     fun imperial(c: Context) = units(c) == UnitSystem.IMPERIAL
 
+    /**
+     * Sleep backoff. The band has never answered the sleep query, so after a run of empty
+     * answers ask once a day instead of on every sync; as soon as it answers, ask every sync.
+     */
+    fun sleepDue(c: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val asked = p(c).getLong("sleep_asked", 0L)
+        if (asked == 0L) return true
+        if (p(c).getBoolean("sleep_had", false)) return true
+        return nowMs - asked >= 86_400_000L
+    }
+
+    fun noteSleepAsk(c: Context, nowMs: Long, gotData: Boolean) =
+        p(c).edit().putLong("sleep_asked", nowMs).putBoolean("sleep_had", gotData).apply()
+
     fun mediaKeys(c: Context) = p(c).getBoolean("media_keys", true)
     fun setMediaKeys(c: Context, v: Boolean) = p(c).edit().putBoolean("media_keys", v).apply()
 }
@@ -96,10 +110,14 @@ object AppState {
     val data = MutableStateFlow(WatchData())
     fun update(f: (WatchData) -> WatchData) = data.update(f)
     fun reset() = data.update { WatchData(lastPushAtMs = it.lastPushAtMs, lastPushOk = it.lastPushOk, lastPushDetail = it.lastPushDetail) }
+    /** Uptime clock, for UI cadence only; it does not survive a reboot. */
     fun now() = SystemClock.elapsedRealtime()
-    fun onHeartRate(bpm: Int) = update { it.copy(hr = bpm, hrAtMs = now()) }
-    fun onActivity(a: LiveActivity) = update { it.copy(steps = a.steps, stepsAtMs = now(), distanceM = a.distanceM, calories = a.calories) }
-    fun onSteps(n: Int) = update { it.copy(steps = n, stepsAtMs = now()) }
+
+    /** Wall clock, for anything whose age a person reads. */
+    fun wallNow() = System.currentTimeMillis()
+    fun onHeartRate(bpm: Int) = update { it.copy(hr = bpm, hrAtMs = wallNow()) }
+    fun onActivity(a: LiveActivity) = update { it.copy(steps = a.steps, stepsAtMs = wallNow(), distanceM = a.distanceM, calories = a.calories) }
+    fun onSteps(n: Int) = update { it.copy(steps = n, stepsAtMs = wallNow()) }
 }
 
 /** Process-wide status line and rolling log the service writes and the screens display. */

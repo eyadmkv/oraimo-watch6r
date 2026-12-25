@@ -215,7 +215,7 @@ class WatchService : Service() {
                 Status.log("subscribe $uuid failed: ${e.message}")
             }
         }
-        val sync = WatchSync(link, ws, db)
+        val sync = WatchSync(link, ws, db, applicationContext)
         syncer = sync
         val jobs = listOf(
             launch { activityLoop(link, pub) },

@@ -13,6 +13,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** Small view-building helpers shared by every screen (plain Views, no XML, no extra dependencies). */
 class Ui(val ctx: Context) {
@@ -233,6 +236,27 @@ object Fmt {
         seconds < 60 -> Loc.t("%d s ago", seconds)
         seconds < 3600 -> Loc.t("%d min ago", seconds / 60)
         else -> Loc.t("%d h ago", seconds / 3600)
+    }
+
+    /**
+     * The age of a wall-clock timestamp, in words a person would use. Past the reading's own
+     * midnight it names the day instead of counting hours, so a night disconnected cannot read
+     * as "18 h ago" under today's date.
+     */
+    fun since(ms: Long): String {
+        if (ms <= 0L) return Loc.t("never")
+        val nowMs = System.currentTimeMillis()
+        val secs = ((nowMs - ms) / 1000).coerceAtLeast(0)
+        val at = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+        val today = java.time.LocalDate.now()
+        val time = at.format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US))
+        return when {
+            secs < 60 -> Loc.t("just now")
+            at.toLocalDate() == today && secs < 3600 -> Loc.t("%d min ago", secs / 60)
+            at.toLocalDate() == today -> Loc.t("%d h ago", secs / 3600)
+            at.toLocalDate() == today.minusDays(1) -> Loc.t("yesterday %s", time)
+            else -> Loc.t("%s %s", at.format(DateTimeFormatter.ofPattern("d MMM", java.util.Locale.US)), time)
+        }
     }
 
     fun km(distanceM: Int?): String = if (distanceM == null) "--" else String.format(java.util.Locale.US, "%.1f km", distanceM / 1000.0)

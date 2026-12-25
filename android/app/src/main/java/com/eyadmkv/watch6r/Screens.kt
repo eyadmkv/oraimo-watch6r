@@ -38,6 +38,7 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val onStart: () -> 
         val today = LocalDate.now()
         sub = ui.text(today.format(DateTimeFormatter.ofPattern(if (Loc.rtl) "EEEE d MMMM" else "EEEE d MMMM", Locale.getDefault())), 13f, Colors.MUTED)
         add(sub, 2)
+        syncLine = ui.text("", 12f, Colors.MUTED); add(syncLine, 1)
         publishLine = ui.text("", 12f, Colors.MUTED); add(publishLine, 2)
 
         hrValue = ui.text("--", 44f, Colors.MUTED, true); hrAge = ui.text("", 13f, Colors.MUTED); hrRange = ui.text("", 12f, Colors.MUTED)
@@ -65,6 +66,7 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val onStart: () -> 
     }
 
     private lateinit var publishLine: TextView
+    private lateinit var syncLine: TextView
 
     override fun render(d: WatchData) {
         val running = d.connected || Status.line.value != "stopped"
@@ -86,20 +88,25 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val onStart: () -> 
             line == "stopped" -> Colors.MUTED
             else -> Colors.AMBER
         })
+        // Numbers on this screen can be a night old, so say when the watch last answered.
+        syncLine.text = if (d.lastSyncAtMs == 0L) Loc.t("Not synced yet")
+        else Loc.t("Synced %s", Fmt.since(d.lastSyncAtMs))
         val push = if (d.lastPushAtMs == 0L) Loc.t("no push yet")
-        else Loc.t(if (d.lastPushOk == true) "last push %s" else "push failed %s", Fmt.age((AppState.now() - d.lastPushAtMs) / 1000))
-        publishLine.text = if (Config.publishEnabled(act) && Config.secret(act).isNotBlank())
-            Loc.t("Publishing to %s · %s", Fmt.host(Config.url(act)), push)
-        else Loc.t("Not publishing (off or no secret set)")
+        else Loc.t(if (d.lastPushOk == true) "last push %s" else "push failed %s", Fmt.since(d.lastPushAtMs))
+        publishLine.text = when {
+            !Config.publishEnabled(act) -> Loc.t("Not publishing")
+            Config.secret(act).isBlank() -> Loc.t("Add a secret to publish")
+            else -> Loc.t("Publishing to %s · %s", Fmt.host(Config.url(act)), push)
+        }
 
         if (d.hr == null) {
             hrValue.text = "--"; hrValue.setTextColor(Colors.MUTED)
             hrAge.text = if (d.connected) Loc.t("waiting for a reading") else ""
         } else {
-            val age = (AppState.now() - d.hrAtMs) / 1000
+            val age = (AppState.wallNow() - d.hrAtMs) / 1000
             hrValue.text = d.hr.toString()
             hrValue.setTextColor(if (age > 20) Colors.MUTED else Colors.HEART)
-            hrAge.text = Loc.t("bpm") + " · " + Fmt.age(age)
+            hrAge.text = Loc.t("bpm") + " · " + Fmt.since(d.hrAtMs)
         }
         val nowMs = AppState.now()
         if (nowMs - lastChart > 15_000) {
@@ -107,8 +114,14 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val onStart: () -> 
             val since = System.currentTimeMillis() / 1000 - 3600
             val pts = db.heartRateSince(since)
             spark.values = pts.map { it.bpm.toFloat() }
-            hrRange.text = if (pts.isEmpty()) Loc.t("Last hour")
-            else Loc.t("Last hour   min %d · avg %d · max %d", pts.minOf { it.bpm }, pts.map { it.bpm }.average().toInt(), pts.maxOf { it.bpm })
+            spark.fixedMin = 40f; spark.fixedMax = 160f
+            val day = db.heartRateSince(System.currentTimeMillis() / 1000 - 86_400)
+            val rest = ChartMath.restingHr(day.map { it.ts to it.bpm })
+            hrRange.text = when {
+                rest != null -> Loc.t("Resting %d · last 24 h", rest)
+                day.isEmpty() -> Loc.t("Collecting readings")
+                else -> Loc.t("Collecting readings · %d so far", day.size)
+            }
             val days = db.days(6).associateBy { it.day }
             val today = LocalDate.now()
             val list = (6 downTo 0).map { today.minusDays(it.toLong()) }
@@ -158,13 +171,13 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
 
         d.hourlyToday?.let { h ->
             val b = Bars(act).apply { values = h.buckets.map { it.toFloat() }; labels = h.buckets.indices.map { if (it % 4 == 0) it.toString() else "" } }
-            card(ui.caps(Loc.t("Steps by bucket today (provisional)")), b)
+            card(ui.caps(Loc.t("Steps by bucket today")), b)
             (b.layoutParams as LinearLayout.LayoutParams).height = ui.dp(110)
         }
 
         fun nightViews(day: LocalDate, label: String): List<View> {
             val st = db.sleep(day)
-            if (st.isEmpty()) return listOf(ui.kv(Loc.t(label), Loc.t("no data from the watch")))
+            if (st.isEmpty()) return listOf(ui.kv(Loc.t(label), Loc.t("No sleep recorded")))
             val segs = st.mapIndexed { i, s ->
                 val next = st.getOrNull(i + 1)
                 val mins = if (next == null) 30f else {
@@ -179,10 +192,15 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
                 bar.apply { layoutParams = ui.lp(6, h = ui.dp(14)) },
             ) + st.map { ui.kv("   " + it.name, Fmt.hm(it.hour, it.minute)) }
         }
-        card(ui.caps(Loc.t("Sleep")), *(nightViews(LocalDate.now(), "Last night") + nightViews(LocalDate.now().minusDays(1), "Night before")).toTypedArray())
+        // The band has never returned sleep stages, so the card only exists when there is a night
+        // to draw. An empty Sleep card is a diagnostic, not information.
+        val lastNight = LocalDate.now(); val nightBefore = lastNight.minusDays(1)
+        if (db.sleep(lastNight).isNotEmpty() || db.sleep(nightBefore).isNotEmpty()) {
+            card(ui.caps(Loc.t("Sleep")), *(nightViews(lastNight, "Last night") + nightViews(nightBefore, "Night before")).toTypedArray())
+        }
 
         val w = db.workouts(10)
-        card(ui.caps(Loc.t("Workouts (provisional times)")), *(if (w.isEmpty()) listOf<View>(ui.text(Loc.t("No workouts from the watch yet."), 13f, Colors.MUTED)) else w.map {
+        card(ui.caps(Loc.t("Workouts")), *(if (w.isEmpty()) listOf<View>(ui.text(Loc.t("No workouts from the watch yet."), 13f, Colors.MUTED)) else w.map {
             ui.kv(it.name, "${Decoders.workoutLocal(it.startEpoch).toLocalDate()} · ${it.steps} · ${it.calories} kcal")
         }).toTypedArray())
     }
@@ -222,7 +240,7 @@ class WatchScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
         card(ui.caps(Loc.t("Watch settings")),
             ui.kv(Loc.t("Quick view"), yn(s.quickView)), ui.kv(Loc.t("Sedentary reminder"), yn(s.sedentaryReminder)), ui.kv(Loc.t("Breathing light"), yn(s.breathingLight)),
             ui.kv(Loc.t("Do not disturb"), s.dnd?.let { Fmt.hm(it.startHour, it.startMinute) + "-" + Fmt.hm(it.endHour, it.endMinute) } ?: "--"),
-            ui.kv(Loc.t("Move reminder (provisional)"), s.moveReminder?.let { Loc.t("every %d min, %d steps, %s-%s", it.periodMin, it.steps, Fmt.hm(it.startHour, it.startMinute), Fmt.hm(it.endHour, it.endMinute)) } ?: "--"),
+            ui.kv(Loc.t("Move reminder"), s.moveReminder?.let { Loc.t("every %d min, %d steps, %s-%s", it.periodMin, it.steps, Fmt.hm(it.startHour, it.startMinute), Fmt.hm(it.endHour, it.endMinute)) } ?: "--"),
             ui.kv(Loc.t("Alarms"), s.alarms?.let { a -> if (a.isEmpty()) Loc.t("none") else a.joinToString { x -> Fmt.hm(x.hour, x.minute) + if (x.enabled) "" else " (" + Loc.t("off") + ")" } } ?: Loc.t("no answer")))
         card(ui.caps(Loc.t("Alerts")),
             ui.toggle(Loc.t("Goal reached"), Config.alertGoal(act)) { Config.setAlertGoal(act, it) },
@@ -234,6 +252,6 @@ class WatchScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
             ui.row(ui.ghost(Loc.t("Send text to watch")) { Commands.send(Cmd.SendText(msg.text.toString())); msg.setText("") }, ui.ghost(Loc.t("Find my watch")) { Commands.send(Cmd.PingWatch) }),
             ui.row(ui.ghost(if (d.syncing) Loc.t("Syncing...") else Loc.t("Sync now")) { Commands.send(Cmd.SyncNow) },
                 ui.ghost(if (d.findingPhone) Loc.t("Stop ringing") else Loc.t("Ring this phone")) { Commands.send(if (d.findingPhone) Cmd.StopFindPhone else Cmd.RingPhone) }),
-            ui.text(Loc.t("Texts and Find my watch write a notification to the watch. The watch does not confirm that it displayed it."), 11f, Colors.MUTED))
+            ui.text(Loc.t("The watch does not confirm it showed the text."), 11f, Colors.MUTED))
     }
 }

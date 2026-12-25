@@ -32,6 +32,19 @@ object ChartMath {
         }
     }
 
+    /**
+     * Resting rate: the median of the lowest tenth of the last 24 h. Null until there are enough
+     * readings over enough time for the number to mean anything - an hour of min/avg/max is noise.
+     */
+    fun restingHr(samples: List<Pair<Long, Int>>): Int? {
+        val real = samples.filter { it.second > 0 }
+        if (real.size < 24) return null
+        if (real.maxOf { it.first } - real.minOf { it.first } < 6 * 3600) return null
+        val sorted = real.map { it.second }.sorted()
+        val low = sorted.take(maxOf(1, sorted.size / 10))
+        return low[low.size / 2]
+    }
+
     /** Estimated days left from (epochSeconds, percent) samples via a least-squares slope, or null when not draining. */
     fun daysLeft(samples: List<Pair<Long, Int>>): Double? {
         if (samples.size < 3) return null

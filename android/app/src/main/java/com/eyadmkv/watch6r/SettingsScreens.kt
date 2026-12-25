@@ -54,8 +54,7 @@ class SettingsScreen(
         val grid = ui.swatchGrid(Config.accent(act)) { accent ->
             Config.setAccent(act, accent.key); onChanged()
         }
-        addView(ui.card(ui.caps(Loc.t("Accent")), grid,
-            ui.text(Loc.t("One accent per screen. Red and amber are meaning, not decoration."), 12f, Colors.MUTED).apply { setPadding(0, ui.dp(10), 0, 0) }), ui.lp(12))
+        addView(ui.card(ui.caps(Loc.t("Accent")), grid), ui.lp(12))
 
         val language = ui.segmented(listOf("English", "العربية"), if (Loc.rtl) 1 else 0) { i ->
             Config.setLanguage(act, if (i == 1) Loc.AR else Loc.EN); onChanged()
@@ -69,7 +68,7 @@ class SettingsScreen(
 
         val publishing = if (Config.publishEnabled(act) && Config.secret(act).isNotBlank()) Loc.t("Live to %s", Fmt.host(Config.url(act))) else Loc.t("Off")
         val ignoring = (act.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(act.packageName)
-        val lastSync = AppState.data.value.lastSyncAtMs.let { if (it == 0L) Loc.t("never") else Fmt.age((AppState.now() - it) / 1000) }
+        val lastSync = Fmt.since(AppState.data.value.lastSyncAtMs)
         val rows = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             addView(ui.navRow(Loc.t("Publishing"), publishing) { onPublishing() })
@@ -102,7 +101,7 @@ class PublishingScreen(a: Activity, u: Ui, db: HistoryDb, onBack: () -> Unit, pr
 
         url = ui.field(Loc.t("Endpoint"), Config.url(act), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         val hasSecret = Config.secret(act).isNotBlank()
-        secret = ui.field(Loc.t("New secret (same as bridge/public_secret.txt)"), "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).apply {
+        secret = ui.field(Loc.t("Secret (the same one the bridge uses)"), "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).apply {
             visibility = if (hasSecret) View.GONE else View.VISIBLE
         }
         secretValue = ui.text(if (hasSecret) Loc.t("saved, encrypted") else Loc.t("not set"), 14f, Colors.TEXT2, true).apply { gravity = Gravity.END }
