@@ -13,7 +13,7 @@ import android.widget.TextView
 /** One row per watch control; tap to choose what it does on the phone. */
 fun buttonsCard(act: Activity, ui: Ui): View {
     val rows = Protocol.WatchEvent.values().map { event ->
-        val row = ui.kv(ButtonMap.label(event), describe(act, Config.mapping(act, event)))
+        val row = ui.kv(Loc.t(ButtonMap.label(event)), describe(act, Config.mapping(act, event)))
         row.minimumHeight = ui.dp(48); row.gravity = Gravity.CENTER_VERTICAL
         row.setOnClickListener {
             chooseAction(act, event) { m ->

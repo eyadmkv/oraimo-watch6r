@@ -46,7 +46,7 @@ object Loc {
         "History" to "السجل",
         "Watch" to "الساعة",
         "Settings" to "الإعدادات",
-        "Watch 6R" to "Watch 6R",
+        "Watch" to "ساعة",
 
         // status
         "Connected" to "متصل",
@@ -120,6 +120,11 @@ object Loc {
         "Not connected. Open the Watch tab to connect." to "غير متصل. افتح تبويب الساعة للاتصال.",
         "Shared to %s" to "يُشارك إلى %s",
         "%d%% battery" to "%d%% بطارية",
+        "%.1f km" to "%.1f كم",
+        "%.1f mi" to "%.1f ميل",
+        "%s steps \u00B7 %s \u00B7 %d kcal" to "%s خطوة \u00B7 %s \u00B7 %d سعرة",
+        "%s \u00B7 %d steps \u00B7 %d kcal" to "%s \u00B7 %d خطوة \u00B7 %d سعرة",
+        "Watch %s" to "ساعة %s",
         // his redesign
         "Buttons" to "الأزرار",
         "Not connected" to "غير متصل",

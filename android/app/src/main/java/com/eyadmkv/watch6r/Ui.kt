@@ -92,11 +92,23 @@ class Ui(val ctx: Context) {
     }
 
     /** Label on the left, value on the right, hairline above all but the first. */
+    /**
+     * Two columns: the label takes what is left, the value keeps its own width, and both ellipsize.
+     * The gap is a start padding on the value, so in Arabic the columns cannot run together.
+     */
     fun kv(k: String, v: String, vColor: Int = Colors.TEXT2) = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(0, dp(9), 0, dp(9))
-        addView(text(k), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(text(v, 14f, vColor, true).apply { gravity = Gravity.END })
+        addView(text(k).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(text(v, 14f, vColor, true).apply {
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPaddingRelative(dp(12), 0, 0, 0)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
     fun toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) = LinearLayout(ctx).apply {
@@ -267,12 +279,12 @@ object Fmt {
         }
     }
 
-    fun km(distanceM: Int?): String = if (distanceM == null) "--" else String.format(java.util.Locale.US, "%.1f km", distanceM / 1000.0)
+    fun km(distanceM: Int?): String = if (distanceM == null) "--" else Loc.t("%.1f km", distanceM / 1000.0)
 
     /** Distance in the unit the user picked. 1 mile = 1609.344 m. */
     fun distance(distanceM: Int?, imperial: Boolean): String = when {
         distanceM == null -> "--"
-        imperial -> String.format(java.util.Locale.US, "%.1f mi", distanceM / 1609.344)
+        imperial -> Loc.t("%.1f mi", distanceM / 1609.344)
         else -> km(distanceM)
     }
 

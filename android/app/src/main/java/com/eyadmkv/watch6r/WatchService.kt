@@ -117,7 +117,7 @@ class WatchService : Service() {
         }.joinToString(" \u00B7 ")
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Watch 6R")
+            .setContentTitle("Watch")
             .setContentText(if (extra.isEmpty()) text else "$text \u00B7 $extra")
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop)

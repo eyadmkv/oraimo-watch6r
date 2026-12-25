@@ -139,7 +139,7 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
         (sp.layoutParams as LinearLayout.LayoutParams).height = ui.dp(110)
 
         val days = db.days(14).reversed()
-        val dayViews = days.map { ui.kv(it.day.dayOfWeek.getDisplayName(TextStyle.SHORT, Fmt.dateLocale()) + " " + it.day.dayOfMonth, "${Fmt.steps(it.steps)} steps \u00B7 ${Fmt.km(it.distanceM)} \u00B7 ${it.calories} kcal") }
+        val dayViews = days.map { ui.kv(it.day.dayOfWeek.getDisplayName(TextStyle.SHORT, Fmt.dateLocale()) + " " + it.day.dayOfMonth, Loc.t("%s steps \u00B7 %s \u00B7 %d kcal", Fmt.steps(it.steps), Fmt.km(it.distanceM), it.calories)) }
         card(ui.caps(Loc.t("Daily activity")), *(if (dayViews.isEmpty()) arrayOf<View>(ui.text("Nothing stored yet. Days fill in as the app runs.", 13f, Colors.MUTED)) else dayViews.toTypedArray()))
 
         d.hourlyToday?.let { h ->
@@ -152,12 +152,12 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
             val st = db.sleep(day)
             return if (st.isEmpty()) listOf(ui.kv(label, Loc.t("no data from the watch"))) else listOf(ui.kv(label, "${st.size} stages")) + st.map { ui.kv("   ${it.name}", Fmt.hm(it.hour, it.minute)) }
         }
-        card(ui.caps(Loc.t(Loc.t("Sleep"))), *(sleepViews(LocalDate.now(), Loc.t("Last night")) + sleepViews(LocalDate.now().minusDays(1), Loc.t("Night before"))).toTypedArray())
+        card(ui.caps(Loc.t("Sleep")), *(sleepViews(LocalDate.now(), Loc.t("Last night")) + sleepViews(LocalDate.now().minusDays(1), Loc.t("Night before"))).toTypedArray())
         body.getChildAt(body.childCount - 1).tag = "sleep"
 
         val w = db.workouts(10)
         card(ui.caps("Workouts (provisional times)"), *(if (w.isEmpty()) listOf<View>(ui.text(Loc.t("No workouts from the watch yet."), 13f, Colors.MUTED)) else w.map {
-            ui.kv(it.name, "${Decoders.workoutLocal(it.startEpoch).toLocalDate()} \u00B7 ${it.steps} steps \u00B7 ${it.calories} kcal")
+            ui.kv(it.name, Loc.t("%s \u00B7 %d steps \u00B7 %d kcal", Decoders.workoutLocal(it.startEpoch).toLocalDate().toString(), it.steps, it.calories))
         }).toTypedArray())
     }
 }
@@ -182,7 +182,7 @@ class WatchScreen(a: Activity, u: Ui, db: HistoryDb, private val onStartStop: ()
 
         val batt = db.batterySince(System.currentTimeMillis() / 1000 - 14 * 86_400)
         val left = ChartMath.daysLeft(batt.map { it.ts to it.bpm })?.let { " \u00B7 about ${"%.0f".format(it)} days left" } ?: ""
-        card(ui.text(d.watchName ?: "Watch 6R", 22f, bold = true),
+        card(ui.text(d.watchName ?: Loc.t("Watch"), 22f, bold = true),
             ui.text(if (d.connected) Loc.t("Connected") else if (running) Loc.t("Looking for your watch") else Loc.t("Not connected"), 15f, if (d.connected) Colors.GREEN else Colors.AMBER),
             ui.text((d.battery?.let { Loc.t("%d%% battery", it) } ?: Loc.t("Battery unknown")) + left, 15f, Colors.MUTED),
             ui.row(ui.pill(if (running) Loc.t("Disconnect") else Loc.t("Connect"), Colors.GREEN, Colors.ON_GREEN) { onStartStop() },
@@ -190,7 +190,7 @@ class WatchScreen(a: Activity, u: Ui, db: HistoryDb, private val onStartStop: ()
 
         card(row(Loc.t("Buttons"), "\u203A") { openButtons() }.apply { tag = "open-buttons" },
             row(Loc.t("Find my watch"), "\u203A") { Commands.send(Cmd.PingWatch) },
-            row(if (d.findingPhone) Loc.t(Loc.t("Stop ringing")) else Loc.t("Ring this phone"), "\u203A") { Commands.send(if (d.findingPhone) Cmd.StopFindPhone else Cmd.RingPhone) },
+            row(if (d.findingPhone) Loc.t("Stop ringing") else Loc.t("Ring this phone"), "\u203A") { Commands.send(if (d.findingPhone) Cmd.StopFindPhone else Cmd.RingPhone) },
             row(Loc.t("Send a message"), "\u203A") { sendMessage() })
 
         card(ui.toggle(Loc.t("Goal reached alert"), Config.alertGoal(act)) { Config.setAlertGoal(act, it) },
@@ -232,26 +232,26 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
             minimumHeight = ui.dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
             setOnClickListener { back() }
         }, 0)
-        add(ui.text(Loc.t(Loc.t("Settings")), 34f, bold = true))
+        add(ui.text(Loc.t("Settings"), 34f, bold = true))
 
         // Appearance, accent, language and units: the settings work rebuilt on his screen shape.
-        val appearance = ui.segmented(listOf(Loc.t(Loc.t("Light")), Loc.t(Loc.t("Dark")), Loc.t(Loc.t("System"))),
+        val appearance = ui.segmented(listOf(Loc.t("Light"), Loc.t("Dark"), Loc.t("System")),
             Appearance.all.indexOf(Config.appearance(act)).coerceAtLeast(0)) { i ->
             Config.setAppearance(act, Appearance.all[i]); onSaveRestart()
         }
-        add(ui.card(ui.caps(Loc.t(Loc.t("Appearance"))), appearance), 14)
+        add(ui.card(ui.caps(Loc.t("Appearance")), appearance), 14)
         val grid = ui.swatchGrid(Config.accent(act)) { a -> Config.setAccent(act, a.key); onSaveRestart() }
-        add(ui.card(ui.caps(Loc.t(Loc.t("Accent"))), grid), 12)
+        add(ui.card(ui.caps(Loc.t("Accent")), grid), 12)
         val language = ui.segmented(listOf("English", "\u0627\u0644\u0639\u0631\u0628\u064a\u0629"), if (Loc.rtl) 1 else 0) { i ->
             Config.setLanguage(act, if (i == 1) Loc.AR else Loc.EN); onSaveRestart()
         }
-        add(ui.card(ui.caps(Loc.t(Loc.t("Language"))), language), 12)
-        val units = ui.segmented(listOf(Loc.t(Loc.t("Metric")), Loc.t(Loc.t("Imperial"))), if (Config.imperial(act)) 1 else 0) { i ->
+        add(ui.card(ui.caps(Loc.t("Language")), language), 12)
+        val units = ui.segmented(listOf(Loc.t("Metric"), Loc.t("Imperial")), if (Config.imperial(act)) 1 else 0) { i ->
             Config.setUnits(act, if (i == 1) UnitSystem.IMPERIAL else UnitSystem.METRIC); onSaveRestart()
         }
-        add(ui.card(ui.caps(Loc.t(Loc.t("Units"))), units), 12)
+        add(ui.card(ui.caps(Loc.t("Units")), units), 12)
 
-        val url = ui.field(Loc.t(Loc.t("Endpoint URL")), Config.url(act), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val url = ui.field(Loc.t("Endpoint URL"), Config.url(act), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         val hasSecret = Config.secret(act).isNotBlank()
         val secret = ui.field(Loc.t("Secret (the same one the bridge uses)"), "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).apply { visibility = if (hasSecret) View.GONE else View.VISIBLE }
         val secretRow = ui.kv(Loc.t("Secret"), if (hasSecret) Loc.t("saved, encrypted") else Loc.t("not set"), Colors.MUTED)
@@ -281,6 +281,10 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
         add(ui.card(ui.caps(Loc.t("Data")), ui.text("History stays on this phone only. Only live heart rate and steps are published.", 12f, Colors.MUTED),
             ui.row(ui.pill(Loc.t("Copy output")) { copyOutput() }, ui.pill(Loc.t("Clear history"), Colors.DANGER, Colors.DANGER_TEXT) { db.clearAll(); Status.log("history cleared") })))
         add(ui.card(ui.caps(Loc.t("Diagnostics")), logView))
+        val version = runCatching { act.packageManager.getPackageInfo(act.packageName, 0).versionName }.getOrNull() ?: ""
+        add(ui.text(Loc.t("Watch %s", version), 12f, Colors.MUTED).apply {
+            setPadding(0, ui.dp(16), 0, ui.dp(8))
+        }, 0)
     }
 
     private fun commit(url: android.widget.EditText, secret: android.widget.EditText) {
