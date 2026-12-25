@@ -69,7 +69,7 @@ class Sparkline(ctx: Context) : View(ctx) {
         val pad = 6f * resources.displayMetrics.density
         val w = width - 2 * pad; val h = height - 2 * pad
         if (values.none { it != null } || w <= 0 || h <= 0) {
-            c.drawText("no data yet", width / 2f, height / 2f, empty); return
+            c.drawText(Loc.t("no data yet"), width / 2f, height / 2f, empty); return
         }
         paint.color = color
         val pts = ChartMath.scale(values, w, h, fixedMin, fixedMax)
@@ -119,7 +119,7 @@ class Bars(ctx: Context) : View(ctx) {
     private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.MUTED; textSize = 11f * d.scaledDensity; textAlign = Paint.Align.CENTER }
 
     override fun onDraw(c: Canvas) {
-        if (values.isEmpty()) { t.textAlign = Paint.Align.CENTER; c.drawText("no data yet", width / 2f, height / 2f, t); return }
+        if (values.isEmpty()) { t.textAlign = Paint.Align.CENTER; c.drawText(Loc.t("no data yet"), width / 2f, height / 2f, t); return }
         val pad = 8f * d.density
         val labelH = t.textSize * 1.8f
         val chartH = height - labelH - pad

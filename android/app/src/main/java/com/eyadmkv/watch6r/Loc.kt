@@ -130,6 +130,7 @@ object Loc {
         "%d stages" to "%d مراحل",
         "%s steps · %s · %d kcal" to "%s خطوة · %s · %d سعرة",
         "no data yet" to "لا بيانات بعد",
+        "No reading yet \u00b7 collecting" to "لا قراءة بعد \u00b7 جارٍ الجمع",
 
         "\u2039 Today" to "\u2039 اليوم",
         "\u2039 Watch" to "\u2039 الساعة",

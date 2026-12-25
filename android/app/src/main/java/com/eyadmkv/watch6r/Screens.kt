@@ -102,17 +102,23 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openHistory: (S
         val shared = if (Config.publishEnabled(act) && Config.secret(act).isNotBlank()) "\n" + Loc.t("Shared to %s", Fmt.host(Config.url(act))) else ""
         live.text = (if (d.connected) Loc.t("\u25CF Live") else Loc.t("Not connected. Open the Watch tab to connect.")) + shared
         live.setTextColor(if (d.connected) Colors.GREEN else Colors.AMBER)
-        hr.text = d.hr?.let { Loc.t("%d bpm", it) } ?: Loc.t("-- bpm")
-        hr.setTextColor(if (d.hr == null || (AppState.now() - d.hrAtMs) > 20_000) Colors.MUTED else Colors.TEXT)
+        // One state at a time: with no reading there is no number to show, and the card says so once.
+        hr.visibility = if (d.hr == null) View.GONE else View.VISIBLE
+        hr.text = d.hr?.let { Loc.t("%d bpm", it) } ?: ""
+        hr.setTextColor(if (AppState.now() - d.hrAtMs > 20_000) Colors.MUTED else Colors.TEXT)
 
         if (AppState.now() - lastRead < 15_000) return
         lastRead = AppState.now()
         val pts = db.heartRateSince(System.currentTimeMillis() / 1000 - 3600)
         spark.values = pts.map { it.bpm.toFloat() }
+        // No points means no chart: an empty plot with its own "no data yet" under the number said
+        // the same thing three times, and one of the three contradicted the others.
+        spark.visibility = if (pts.isEmpty()) View.GONE else View.VISIBLE
         // A baseline, not an hour of noise: the resting rate once there is a day behind it.
         val day = db.heartRateSince(System.currentTimeMillis() / 1000 - 86_400)
         val rest = ChartMath.restingHr(day.map { it.ts to it.bpm })
         range.text = when {
+            d.hr == null && day.isEmpty() -> Loc.t("No reading yet \u00b7 collecting")
             rest != null -> Loc.t("Resting %d \u00b7 last 24 h", rest)
             day.isEmpty() -> Loc.t("Collecting readings")
             else -> Loc.t("Collecting readings \u00b7 %d so far", day.size)
