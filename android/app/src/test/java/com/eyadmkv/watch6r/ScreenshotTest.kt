@@ -190,7 +190,9 @@ class ScreenshotTest {
         Config.setLanguage(ctx, Loc.AR)
         cfg.fontScale = 1.0f
         res.updateConfiguration(cfg, res.displayMetrics)
+        // Dark, English, Forest: the plain case he asked to see, on all five screens.
         Config.setLanguage(ctx, Loc.EN)
+
 
         // The disagreement cases: the stored choice has to beat the phone's own mode, which is the one
         // thing a quick check on a phone that matches the setting cannot catch.
@@ -233,5 +235,36 @@ class ScreenshotTest {
         val after = ctl.get()
         shotScrolled(after, "28-settings-ar-after-language", -1)
         Config.setLanguage(ctx, Loc.EN)
+
+        Config.setAppearance(ctx, Appearance.DARK)
+        Config.setAccent(ctx, "forest")
+        cfg.fontScale = 1.0f
+        res.updateConfiguration(cfg, res.displayMetrics)
+        val dk = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(dk, "17-dark-today")
+        findByTag(dk.window.decorView, "tab-1")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(dk, "18-dark-history")
+        findByTag(dk.window.decorView, "tab-2")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(dk, "19-dark-watch")
+        findByTag(dk.window.decorView, "open-buttons")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(dk, "20-dark-buttons")
+        findByTag(dk.window.decorView, "back")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(dk.window.decorView, "tab-0")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(dk.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(dk, "21-dark-settings")
+        // Arabic in dark, the same build.
+        Config.setLanguage(ctx, Loc.AR)
+        val dkAr = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(dkAr, "22-dark-arabic-today")
+        Config.setLanguage(ctx, Loc.EN)
+        Config.setAppearance(ctx, Appearance.LIGHT)
     }
 }
