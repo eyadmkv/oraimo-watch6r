@@ -8,7 +8,7 @@ A Python SDK for the Oraimo Watch 6R smartwatch (BLE protocol `MOYOUNG-V2`), plu
 **What leaves your machine.** By default nothing. The bridge binds to `127.0.0.1` only and the extension is never sent to the Chrome Web Store. Two things are opt-in:
 
 - **Publishing.** If `bridge/public_secret.txt` exists (PC) or a secret is saved in the Android app, the live heart rate and step count are POSTed every 30 s to `https://eyadmkv.vercel.app/api/watch` with an `X-Secret` header. Each value carries its age, and stale values are dropped (heart rate after 300 s, steps after 900 s). The secret is a single static shared secret, so rotate it if it leaks.
-- **Writes to the watch.** Reads go through an allow-list. The only writes are the heart-rate sensor start/stop trigger (command `0x6D`) and a text notification (command `0x41`, "Send text" and "Find my watch"). No settings writes, watch-face uploads, DFU or OTA.
+- **Writes to the watch.** Reads go through an allow-list. The only writes are the heart-rate sensor start/stop trigger (command `0x6D`), a text notification (command `0x41`, "Send text" and "Find my watch"), and the Android app's clock sync on connect (command `0x31`, see *Hardware and protocol caveats*). No settings writes, watch-face uploads, DFU or OTA.
 
 The Android app (`android/`) is a full client: it also reads battery, goal, device info, settings, past activity, heart-rate history, sleep, workouts and alarms, keeps history in a local SQLite file on the phone, and never uploads that history.
 
@@ -261,7 +261,7 @@ Findings from real captures on one Watch 6R; treat the *provisional* items as be
 - **Live activity (provisional):** `FEE1` captures are interpreted as three little-endian 24-bit fields — steps, distance (metres), calories — with three extra bytes stored. Based on observed captures; would benefit from further hardware confirmation.
 - **Hourly buckets (unclear):** 24 little-endian 16-bit values. In the capture, only the last bucket had a value, which did not match the observed live step count. Timestamping/syncing logic is unclear.
 - **Sleep stages:** values are stored and labelled per the public MoYoung reference implementation. No sleep-stage data has been captured from the Watch 6R.
-- **Workout timestamps:** per the reference decoder, watch timestamps use a static UTC+8 offset. Verify against the device.
+- **Workout timestamps:** per the reference decoder, watch timestamps use a static UTC+8 offset. The Android app now sets the band's clock in that same frame on every connection (command `0x31`, payload = the local wall clock counted as GMT+8, four bytes big-endian, plus the `0x08` zone byte), which is how the vendor app and Gadgetbridge handle a band that has been off long enough to lose its clock. It has not been confirmed on hardware yet: watch the band's own screen after connecting.
 - **Move reminders and watch face:** the move reminder decodes as period (minutes), step threshold, start hour/minute, end hour/minute. A real capture, `3C 32 0A 00 16 00`, reads as every 60 minutes, 50 steps, 10:00–22:00. Inferred from one capture, not confirmed against the watch's settings screen. Bytes beyond the sixth are kept in `trailing_bytes`, as with the watch-face layout (whose trailing bytes are unknown).
 - **Alarms and workout:** commands `0x21` and `0x37` returned no response during capture; the test watch had no alarms or recent workouts.
 - **Power saving:** returned as raw bytes; the meaning of the two-byte payload is unknown.

@@ -12,7 +12,7 @@ Android counterpart of `bridge/`. It owns the watch's BLE connection on the phon
 ## What it reads and writes
 
 Reads: battery (`2A19`), manufacturer/firmware/software, step goal, settings (time format, units, language, hand, quick view, sedentary reminder, breathing light, DND, move reminder, watch face), yesterday and day-before activity, hourly steps, 5-minute heart-rate history, sleep, workouts, alarms, live steps (`FEE1`, `FEA1`) and heart rate (`2A37`).
-Writes: the heart-rate trigger (`0x6D`) and text notifications (`0x41`). Nothing else. The watch does not confirm that a text was displayed.
+Writes: the clock on every connection (`0x31`, local wall clock in the band's GMT+8 frame, no reply), the heart-rate trigger (`0x6D`) and text notifications (`0x41`). Nothing else. The watch does not confirm that a text was displayed. Unsolicited frames the app does not recognise are logged as raw bytes in Settings, Diagnostics.
 Sleep, alarms and workouts have not returned data on the author's watch; the app asks once per sync and skips silently.
 
 ## Publishing

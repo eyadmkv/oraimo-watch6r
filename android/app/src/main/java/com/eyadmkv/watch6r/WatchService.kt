@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** Requests the screens can make of the running service. */
 sealed class Cmd {
@@ -239,6 +240,17 @@ class WatchService : Service() {
             } catch (e: Exception) {
                 Status.log("subscribe $uuid failed: ${e.message}")
             }
+        }
+        // The band loses its clock while it is off, and every record it keeps is stamped with that clock, so the
+        // vendor app re-stamps it on each connection. Bare write: 0x31 has no reply, and a band that refuses it
+        // must still sync its data, so a failure here is logged and nothing else.
+        try {
+            ws.write(Protocol.syncTimePacket())
+            Status.log("clock sent: ${LocalTime.now().withNano(0)}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Status.log("clock sync failed: ${e.message}")
         }
         val sync = WatchSync(link, ws, db, applicationContext)
         syncer = sync
