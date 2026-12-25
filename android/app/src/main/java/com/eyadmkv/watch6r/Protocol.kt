@@ -142,7 +142,9 @@ object Protocol {
             0x02 -> WatchEvent.NEXT_TRACK
             0x04 -> WatchEvent.VOLUME_UP
             0x05 -> WatchEvent.VOLUME_DOWN
-            0x06 -> WatchEvent.PLAY_PAUSE
+            // 0x00 play/pause, 0x06 toggle and 0x07 pause are one transport action on the phone:
+            // the app has no separate pause, so all three toggle playback.
+            0x00, 0x06, 0x07 -> WatchEvent.PLAY_PAUSE
             else -> null
         }
         return null

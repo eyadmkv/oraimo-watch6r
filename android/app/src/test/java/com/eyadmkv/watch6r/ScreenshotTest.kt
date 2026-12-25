@@ -57,13 +57,19 @@ class ScreenshotTest {
         return found
     }
 
+    private fun findByTag(v: View, tag: String): View? {
+        if (v.tag == tag) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findByTag(v.getChildAt(i), tag)?.let { return it }
+        return null
+    }
+
     @Test fun screens() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = HistoryDb(ctx); seed(db)
         Config.setSecret(ctx, "")
         AppState.update {
             WatchData(
-                connected = true, watchName = "oraimo Watch 6R_5947", hr = 72, hrAtMs = AppState.now() - 3000,
+                connected = true, watchName = "oraimo Watch 6R_5947", lastSyncAtMs = AppState.wallNow() - 240_000, hr = 72, hrAtMs = AppState.wallNow() - 3000,
                 steps = 6603, stepsAtMs = AppState.now(), distanceM = 4800, calories = 271, battery = 87, goal = 8000,
                 manufacturer = "MOYOUNG-V2", firmware = "JLQFNLKV3.5", software = "823-8AW4-1.3.0",
                 hourlyToday = HourlyActivity(0, listOf(0, 0, 0, 0, 0, 0, 120, 540, 800, 400, 300, 650, 900, 700, 500, 800, 1100, 600, 193, 0, 0, 0, 0, 0)),
@@ -75,12 +81,95 @@ class ScreenshotTest {
         }
         Status.set("connected")
         com.eyadmkv.watch6r.Config.setPublishEnabled(ctx, true)
+        Config.setAppearance(ctx, Appearance.LIGHT)
+        Config.setLanguage(ctx, Loc.EN)
+        Config.setAccent(ctx, Accents.default.key)
         val c = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = c.get()
-        for ((i, t) in listOf("Today", "History", "Watch", "Settings").withIndex()) {
+        for ((i, t) in listOf("Today", "History", "Watch").withIndex()) {
             findText(a.window.decorView, t)!!.performClick()
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            shot(a, "${i + 1}-${t.lowercase()}")
+            shot(a, "${i + 1}-${t.lowercase()}-light")
         }
+        findByTag(a.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(a, "4-settings-light")
+        findByTag(a.window.decorView, "back")?.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(a.window.decorView, "tab-2")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(a.window.decorView, "open-buttons")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(a, "5-buttons-light")
+
+        // Dark appearance and a second accent, then Arabic: the same screens, rebuilt.
+        Config.setAppearance(ctx, Appearance.DARK)
+        Config.setAccent(ctx, "teal")
+        val d = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(d, "6-today-dark-teal")
+        findByTag(d.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(d, "7-settings-dark-teal")
+
+        Config.setAppearance(ctx, Appearance.LIGHT)
+        Config.setLanguage(ctx, Loc.AR)
+        val r = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "8-today-ar")
+        // The Watch tab carries the days-left line, where an Arabic day count shows
+        // both its plural and its digit order.
+        findByTag(r.window.decorView, "tab-2")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "9-watch-ar")
+        findByTag(r.window.decorView, "tab-0")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(r.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "10-settings-ar")
+        findByTag(r.window.decorView, "back")?.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(r.window.decorView, "tab-2")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(r.window.decorView, "open-buttons")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "11-buttons-ar")
+        findByTag(r.window.decorView, "back")?.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(r.window.decorView, "tab-1")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(r, "12-history-ar")
+
+        // The same two screens at 1.5x text, in Arabic: the scale the header and the cards must survive.
+        val res = r.resources
+        val cfg = android.content.res.Configuration(res.configuration)
+        cfg.fontScale = 1.5f
+        res.updateConfiguration(cfg, res.displayMetrics)
+        val big = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(big, "13-today-ar-150")
+        findByTag(big.window.decorView, "gear")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(big, "14-settings-ar-150")
+        findByTag(big.window.decorView, "back")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(big.window.decorView, "tab-2")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(big.window.decorView, "open-buttons")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(big, "15-buttons-ar-150")
+        // The same screen in English at the same scale, so the two columns can be compared directly.
+        Config.setLanguage(ctx, Loc.EN)
+        val bigEn = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(bigEn.window.decorView, "tab-2")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        findByTag(bigEn.window.decorView, "open-buttons")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(bigEn, "16-buttons-en-150")
+        Config.setLanguage(ctx, Loc.AR)
+        cfg.fontScale = 1.0f
+        res.updateConfiguration(cfg, res.displayMetrics)
+        Config.setLanguage(ctx, Loc.EN)
     }
 }

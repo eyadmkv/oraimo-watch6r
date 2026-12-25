@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/settings-accents]
   pull_request:
-    branches: [main]
+    branches: [main, feat/settings-accents]
 
 jobs:
   tests:
@@ -50,7 +50,27 @@ jobs:
       # Gradle 9.4.1 with a checksum, so the cache key follows that.
       - uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric fetches its android-all jar (~100 MB) from Maven Central the
+      # first time a test runs, and that download is the flakiest step in this
+      # job. Cache it, keyed on the Robolectric version pinned in
+      # android/app/build.gradle.kts, so a cache hit never touches the network.
+      # The retry step below stays as the fallback for a cache miss.
+      - name: Cache Robolectric android-all
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric
+            ~/.gradle/caches/robolectric
+          key: robolectric-android-all-${{ runner.os }}-4.14.1
+          restore-keys: |
+            robolectric-android-all-${{ runner.os }}-
+
       - name: Build and test
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
+      # Fallback for a cold cache or a half-downloaded jar: one clean retry.
+      - name: Retry build and test
+        if: failure()
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Upload test reports

@@ -22,91 +22,96 @@ abstract class Screen(val act: Activity, val ui: Ui, val db: HistoryDb) {
     protected fun LinearLayout.add(v: View, top: Int = 12) = addView(v, ui.lp(top))
 }
 
-class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val onStart: () -> Unit) : Screen(a, u, db) {
-    override val title = "Today"
-    private lateinit var status: TextView; private lateinit var sub: TextView
-    private lateinit var hrValue: TextView; private lateinit var hrAge: TextView; private lateinit var hrRange: TextView
-    private lateinit var spark: Sparkline; private lateinit var ring: Ring
-    private lateinit var dist: TextView; private lateinit var cal: TextView; private lateinit var bars: Bars
-    private lateinit var startStop: android.widget.Button
-    private var lastChart = Long.MIN_VALUE / 2
+class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openSettings: () -> Unit, private val openHistory: (String) -> Unit) : Screen(a, u, db) {
+    override val title = Loc.t("Today")
+    private lateinit var ring: Ring; private lateinit var live: TextView; private lateinit var extra: TextView
+    private lateinit var sync: TextView
+    private lateinit var hr: TextView; private lateinit var range: TextView; private lateinit var spark: Sparkline
+    private lateinit var sleepCard: View; private lateinit var sleepTotal: TextView; private lateinit var sleepStages: TextView
+    private var lastRead = Long.MIN_VALUE / 2
+
+    private fun label(s: String, color: Int) = ui.text("$s  \u203A", 15f, color, true)
 
     override fun build(): View = column().apply {
+        // Weighted in both directions: the title takes what is left after the pill and its own
+        // margin, so Arabic (title leading, pill trailing) cannot put the pill over the title.
         val head = LinearLayout(act).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        head.addView(ui.text("Watch 6R", 26f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-        status = ui.text("", 13f).apply { background = ui.rounded(Colors.CARD, 20); setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6)) }
-        head.addView(status)
-        add(head, 0)
-        sub = ui.text("", 12f, Colors.MUTED); add(sub, 4)
-
-        hrValue = ui.text("--", 44f, Colors.MUTED, true); hrAge = ui.text("", 13f, Colors.MUTED); hrRange = ui.text("", 12f, Colors.MUTED)
-        spark = Sparkline(act)
-        val hrRow = LinearLayout(act).apply { gravity = android.view.Gravity.BOTTOM; addView(hrValue); addView(hrAge.apply { setPadding(ui.dp(8), 0, 0, ui.dp(8)) }) }
-        add(ui.card(ui.caps("Heart rate"), hrRow, spark.also { it.minimumHeight = ui.dp(70) }, hrRange), 14)
-        (spark.parent as LinearLayout).let { (spark.layoutParams as LinearLayout.LayoutParams).height = ui.dp(70) }
-
-        ring = Ring(act)
-        dist = ui.text("--", 20f, bold = true); cal = ui.text("--", 20f, bold = true)
-        val stepsCard = ui.card(ui.caps("Steps"), ring)
-        (ring.layoutParams as LinearLayout.LayoutParams).height = ui.dp(140)
-        val side = column().apply {
-            addView(ui.card(ui.caps("Distance"), dist), ui.lp(0, weight = 0f))
-            addView(ui.card(ui.caps("Calories"), cal), ui.lp(8))
+        val headTitle = ui.text(Loc.t("Today"), 34f, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        add(ui.row(stepsCard, side), 12)
+        head.addView(headTitle, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(12) })
+        head.addView(ui.pill(Loc.t("\u2699 Settings")) { openSettings() }.apply { tag = "gear"; maxLines = 1 },
+            LinearLayout.LayoutParams(-2, -2))
+        add(head, 0)
+        add(ui.text(LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Fmt.dateLocale())), 14f, Colors.MUTED), 0)
+        sync = ui.text("", 13f, Colors.MUTED); add(sync, 2)
 
-        bars = Bars(act)
-        add(ui.card(ui.caps("Last 7 days \u00B7 steps"), bars), 12)
-        (bars.layoutParams as LinearLayout.LayoutParams).height = ui.dp(130)
+        ring = Ring(act); ring.accent = Colors.GREEN
+        extra = ui.text("", 17f, bold = true); live = ui.text("", 13f, Colors.MUTED)
+        val steps = ui.card(label(Loc.t("Steps"), Colors.GREEN), ring, extra, live)
+        ring.layoutParams.height = ui.dp(180)
+        steps.setOnClickListener { openHistory("steps") }
+        add(steps, 16)
 
-        startStop = ui.pill("Start", Colors.GREEN, Colors.ON_GREEN) { onStart() }
-        add(ui.row(ui.pill("Publish now") { Commands.send(Cmd.PublishNow) }, startStop), 12)
+        hr = ui.text("--", 44f, bold = true); spark = Sparkline(act); range = ui.text("", 13f, Colors.MUTED)
+        val heart = ui.card(label(Loc.t("Heart rate"), Colors.HEART), hr, spark, range)
+        spark.layoutParams.height = ui.dp(80)
+        heart.setOnClickListener { openHistory("heart") }
+        add(heart)
+
+        sleepTotal = ui.text("", 34f, bold = true); sleepStages = ui.text("", 14f, Colors.MUTED)
+        sleepCard = ui.card(label(Loc.t("Sleep"), Colors.SLEEP), sleepTotal, sleepStages)
+        sleepCard.setOnClickListener { openHistory("sleep") }
+        sleepCard.visibility = View.GONE
+        add(sleepCard)
     }
 
+    private fun hm(min: Int) = Loc.t("%d h %d m", min / 60, min % 60)
+
     override fun render(d: WatchData) {
-        val running = d.connected || Status.line.value != "stopped"
-        startStop.text = if (running) "Stop" else "Start"
-        startStop.background = ui.rounded(if (running) Colors.DANGER else Colors.GREEN, 14)
-        startStop.setTextColor(if (running) Colors.DANGER_TEXT else Colors.ON_GREEN)
-
-        val line = Status.line.value
-        status.text = "\u25CF " + if (d.connected) "Connected" + (d.battery?.let { " \u00B7 battery $it%" } ?: "") else line
-        status.setTextColor(when { d.connected -> Colors.GREEN; line.startsWith("error") || line.startsWith("no watch") -> Colors.DANGER_TEXT; line == "stopped" -> Colors.MUTED; else -> Colors.AMBER })
-        val push = if (d.lastPushAtMs == 0L) "no push yet" else (if (d.lastPushOk == true) "last push " else "push failed ") + Fmt.age((AppState.now() - d.lastPushAtMs) / 1000)
-        sub.text = if (Config.publishEnabled(act) && Config.secret(act).isNotBlank()) "Publishing to ${Fmt.host(Config.url(act))} \u00B7 $push" else "Not publishing (off or no secret set)"
-
-        if (d.hr == null) { hrValue.text = "--"; hrValue.setTextColor(Colors.MUTED); hrAge.text = if (d.connected) "waiting for a reading" else "" }
-        else {
-            val age = (AppState.now() - d.hrAtMs) / 1000
-            hrValue.text = d.hr.toString(); hrValue.setTextColor(if (age > 20) Colors.MUTED else Colors.HEART); hrAge.text = "bpm \u00B7 ${Fmt.age(age)}"
-        }
-        val nowMs = AppState.now()
-        if (nowMs - lastChart > 15_000) {
-            lastChart = nowMs
-            val since = System.currentTimeMillis() / 1000 - 3600
-            val pts = db.heartRateSince(since)
-            spark.values = pts.map { it.bpm.toFloat() }
-            hrRange.text = if (pts.isEmpty()) "Last hour" else "Last hour   min ${pts.minOf { it.bpm }} \u00B7 avg ${pts.map { it.bpm }.average().toInt()} \u00B7 max ${pts.maxOf { it.bpm }}"
-            val days = db.days(6).associateBy { it.day }
-            val today = LocalDate.now()
-            val list = (6 downTo 0).map { today.minusDays(it.toLong()) }
-            bars.values = list.map { (if (it == today) d.steps ?: days[it]?.steps else days[it]?.steps)?.toFloat() ?: 0f }
-            bars.labels = list.map { if (it == today) "Today" else it.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
-        }
         val goal = d.goal
         ring.centre = Fmt.steps(d.steps)
-        ring.caption = if (goal != null) "of ${Fmt.steps(goal)}" else "steps"
+        ring.caption = if (goal != null) Loc.t("of %s steps", Fmt.steps(goal)) else Loc.t("steps")
         ring.progress = if (d.steps != null && goal != null && goal > 0) d.steps / goal.toFloat() else 0f
-        dist.text = Fmt.km(d.distanceM)
-        cal.text = d.calories?.let { "$it kcal" } ?: "--"
+        ring.invalidate()
+        extra.text = Loc.t("%s   \u00B7   %s", Fmt.km(d.distanceM), d.calories?.let { Loc.t("%d kcal", it) } ?: Loc.t("-- kcal"))
+        sync.text = if (d.lastSyncAtMs == 0L) Loc.t("Not synced yet") else Loc.t("Synced %s", Fmt.since(d.lastSyncAtMs))
+        val shared = if (Config.publishEnabled(act) && Config.secret(act).isNotBlank()) "\n" + Loc.t("Shared to %s", Fmt.host(Config.url(act))) else ""
+        live.text = (if (d.connected) Loc.t("\u25CF Live") else Loc.t("Not connected. Open the Watch tab to connect.")) + shared
+        live.setTextColor(if (d.connected) Colors.GREEN else Colors.AMBER)
+        hr.text = d.hr?.let { Loc.t("%d bpm", it) } ?: Loc.t("-- bpm")
+        hr.setTextColor(if (d.hr == null || (AppState.now() - d.hrAtMs) > 20_000) Colors.MUTED else Colors.TEXT)
+
+        if (AppState.now() - lastRead < 15_000) return
+        lastRead = AppState.now()
+        val pts = db.heartRateSince(System.currentTimeMillis() / 1000 - 3600)
+        spark.values = pts.map { it.bpm.toFloat() }
+        // A baseline, not an hour of noise: the resting rate once there is a day behind it.
+        val day = db.heartRateSince(System.currentTimeMillis() / 1000 - 86_400)
+        val rest = ChartMath.restingHr(day.map { it.ts to it.bpm })
+        range.text = when {
+            rest != null -> Loc.t("Resting %d \u00b7 last 24 h", rest)
+            day.isEmpty() -> Loc.t("Collecting readings")
+            else -> Loc.t("Collecting readings \u00b7 %d so far", day.size)
+        }
+        spark.fixedMin = 40f; spark.fixedMax = 160f
+
+        val st = db.sleep(LocalDate.now())
+        val spans = st.zipWithNext { a, b -> a.name to ((b.hour * 60 + b.minute) - (a.hour * 60 + a.minute) + 1440) % 1440 }
+        sleepCard.visibility = if (spans.isEmpty()) View.GONE else View.VISIBLE
+        sleepTotal.text = hm(spans.filter { it.first != "sober" }.sumOf { it.second })
+        sleepStages.text = spans.groupBy { it.first }.entries.joinToString("\n") { (name, v) ->
+            "${if (name == "sober") "awake" else name}: ${hm(v.sumOf { it.second })}"
+        }
     }
 }
 
 class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
-    override val title = "History"
+    override val title = Loc.t("History")
     private lateinit var body: LinearLayout
     private var last = Long.MIN_VALUE / 2
-    override fun build(): View = column().apply { add(ui.text("History", 26f, bold = true), 0); body = column(); add(body, 12) }
+    override fun build(): View = column().apply { add(ui.text(Loc.t("History"), 34f, bold = true), 0); body = column(); add(body, 12) }
 
     override fun render(d: WatchData) {
         val now = AppState.now()
@@ -115,16 +120,27 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
         body.removeAllViews()
         fun card(vararg v: View) = body.addView(ui.card(*v), ui.lp(12))
 
+        val week = db.days(7).associateBy { it.day }
+        val dates = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
+        val wb = Bars(act).apply {
+            values = dates.map { (if (it == LocalDate.now()) d.steps ?: week[it]?.steps else week[it]?.steps)?.toFloat() ?: 0f }
+            labels = dates.map { it.dayOfWeek.getDisplayName(TextStyle.SHORT, Fmt.dateLocale()) }
+        }
+        card(ui.caps("Steps \u00B7 last 7 days"), wb)
+        body.getChildAt(body.childCount - 1).tag = "steps"
+        wb.layoutParams.height = ui.dp(130)
+
         val since = System.currentTimeMillis() / 1000 - 86_400
         val hr = db.heartRateSince(since)
         val sp = Sparkline(act).apply { values = hr.map { it.bpm.toFloat() } }
         val stat = if (hr.isEmpty()) "" else "min ${hr.minOf { it.bpm }} \u00B7 avg ${hr.map { it.bpm }.average().toInt()} \u00B7 max ${hr.maxOf { it.bpm }}"
         card(ui.caps("Heart rate \u00B7 last 24 h"), sp, ui.text(stat, 12f, Colors.MUTED))
+        body.getChildAt(body.childCount - 1).tag = "heart"
         (sp.layoutParams as LinearLayout.LayoutParams).height = ui.dp(110)
 
         val days = db.days(14).reversed()
-        val dayViews = days.map { ui.kv(it.day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) + " " + it.day.dayOfMonth, "${Fmt.steps(it.steps)} steps \u00B7 ${Fmt.km(it.distanceM)} \u00B7 ${it.calories} kcal") }
-        card(ui.caps("Daily activity"), *(if (dayViews.isEmpty()) arrayOf<View>(ui.text("Nothing stored yet. Days fill in as the app runs.", 13f, Colors.MUTED)) else dayViews.toTypedArray()))
+        val dayViews = days.map { ui.kv(it.day.dayOfWeek.getDisplayName(TextStyle.SHORT, Fmt.dateLocale()) + " " + it.day.dayOfMonth, Loc.t("%s steps \u00B7 %s \u00B7 %d kcal", Fmt.steps(it.steps), Fmt.km(it.distanceM), it.calories)) }
+        card(ui.caps(Loc.t("Daily activity")), *(if (dayViews.isEmpty()) arrayOf<View>(ui.text("Nothing stored yet. Days fill in as the app runs.", 13f, Colors.MUTED)) else dayViews.toTypedArray()))
 
         d.hourlyToday?.let { h ->
             val b = Bars(act).apply { values = h.buckets.map { it.toFloat() }; labels = h.buckets.indices.map { if (it % 4 == 0) it.toString() else "" } }
@@ -134,78 +150,114 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
 
         fun sleepViews(day: LocalDate, label: String): List<View> {
             val st = db.sleep(day)
-            return if (st.isEmpty()) listOf(ui.kv(label, "no data from the watch")) else listOf(ui.kv(label, "${st.size} stages")) + st.map { ui.kv("   ${it.name}", Fmt.hm(it.hour, it.minute)) }
+            return if (st.isEmpty()) listOf(ui.kv(label, Loc.t("no data from the watch"))) else listOf(ui.kv(label, "${st.size} stages")) + st.map { ui.kv("   ${it.name}", Fmt.hm(it.hour, it.minute)) }
         }
-        card(ui.caps("Sleep"), *(sleepViews(LocalDate.now(), "Last night") + sleepViews(LocalDate.now().minusDays(1), "Night before")).toTypedArray())
+        card(ui.caps(Loc.t("Sleep")), *(sleepViews(LocalDate.now(), Loc.t("Last night")) + sleepViews(LocalDate.now().minusDays(1), Loc.t("Night before"))).toTypedArray())
+        body.getChildAt(body.childCount - 1).tag = "sleep"
 
         val w = db.workouts(10)
-        card(ui.caps("Workouts (provisional times)"), *(if (w.isEmpty()) listOf<View>(ui.text("No workouts from the watch yet.", 13f, Colors.MUTED)) else w.map {
-            ui.kv(it.name, "${Decoders.workoutLocal(it.startEpoch).toLocalDate()} \u00B7 ${it.steps} steps \u00B7 ${it.calories} kcal")
+        card(ui.caps("Workouts (provisional times)"), *(if (w.isEmpty()) listOf<View>(ui.text(Loc.t("No workouts from the watch yet."), 13f, Colors.MUTED)) else w.map {
+            ui.kv(it.name, Loc.t("%s \u00B7 %d steps \u00B7 %d kcal", Decoders.workoutLocal(it.startEpoch).toLocalDate().toString(), it.steps, it.calories))
         }).toTypedArray())
     }
 }
 
-class WatchScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
-    override val title = "Watch"
+class WatchScreen(a: Activity, u: Ui, db: HistoryDb, private val onStartStop: () -> Unit, private val openButtons: () -> Unit) : Screen(a, u, db) {
+    override val title = Loc.t("Watch")
     private lateinit var body: LinearLayout
-    private var last = Long.MIN_VALUE / 2
     private var lastKey = ""
-    override fun build(): View = column().apply { add(ui.text("Watch", 26f, bold = true), 0); body = column(); add(body, 12) }
+    override fun build(): View = column().apply { add(ui.text(Loc.t("Watch"), 34f, bold = true), 0); body = column(); add(body, 12) }
+
+    private fun row(label: String, value: String, onClick: () -> Unit) = ui.kv(label, value).apply {
+        minimumHeight = ui.dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; setOnClickListener { onClick() }
+    }
 
     override fun render(d: WatchData) {
-        val key = d.hashCode().toString() + Config.alertGoal(act) + Config.alertBattery(act) + Config.alertDisconnect(act)
-        val now = AppState.now()
-        if (key == lastKey && now - last < 30_000) return
-        lastKey = key; last = now
+        val running = d.connected || Status.line.value != "stopped"
+        val key = listOf(d.connected, running, d.battery, d.watchName, d.firmware, d.goal, d.syncing, d.findingPhone).toString()
+        if (key == lastKey) return
+        lastKey = key
         body.removeAllViews()
         fun card(vararg v: View) = body.addView(ui.card(*v), ui.lp(12))
 
         val batt = db.batterySince(System.currentTimeMillis() / 1000 - 14 * 86_400)
-        val sp = Sparkline(act).apply { values = batt.map { it.bpm.toFloat() }; color = Colors.GREEN; fixedMin = 0f; fixedMax = 100f }
-        val left = ChartMath.daysLeft(batt.map { it.ts to it.bpm })
-        val big = ui.text(d.battery?.let { "$it%" } ?: "--", 40f, Colors.GREEN, true).apply { gravity = android.view.Gravity.CENTER }
-        card(ui.caps("Battery"), big, sp, ui.text(left?.let { "~${"%.0f".format(it)} days left at this rate" } ?: "estimate needs a few readings", 12f, Colors.MUTED).apply { gravity = android.view.Gravity.CENTER })
-        (sp.layoutParams as LinearLayout.LayoutParams).height = ui.dp(60)
+        val left = ChartMath.daysLeft(batt.map { it.ts to it.bpm })?.let { " \u00B7 about ${"%.0f".format(it)} days left" } ?: ""
+        card(ui.text(d.watchName ?: Loc.t("Watch"), 22f, bold = true),
+            ui.text(if (d.connected) Loc.t("Connected") else if (running) Loc.t("Looking for your watch") else Loc.t("Not connected"), 15f, if (d.connected) Colors.GREEN else Colors.AMBER),
+            ui.text((d.battery?.let { Loc.t("%d%% battery", it) } ?: Loc.t("Battery unknown")) + left, 15f, Colors.MUTED),
+            ui.row(ui.pill(if (running) Loc.t("Disconnect") else Loc.t("Connect"), Colors.GREEN, Colors.ON_GREEN) { onStartStop() },
+                ui.pill(if (d.syncing) Loc.t("Syncing...") else Loc.t("Sync now")) { Commands.send(Cmd.SyncNow) }))
 
-        val s = d.settings
-        fun v(x: String?) = x ?: "--"
-        fun yn(x: Boolean?) = when (x) { true -> "on"; false -> "off"; null -> "--" }
-        card(ui.caps("Device"),
-            ui.kv("Name", v(d.watchName)), ui.kv("Manufacturer", v(d.manufacturer)),
-            ui.kv("Firmware", v(d.firmware)), ui.kv("Software", v(d.software)),
-            ui.kv("Step goal", Fmt.steps(d.goal)), ui.kv("Units", v(s.units)), ui.kv("Time format", v(s.timeFormat)),
-            ui.kv("Language", v(s.language?.current)), ui.kv("Dominant hand", v(s.dominantHand)), ui.kv("Version", v(s.deviceVersion)))
-        card(ui.caps("Watch settings"),
-            ui.kv("Quick view", yn(s.quickView)), ui.kv("Sedentary reminder", yn(s.sedentaryReminder)), ui.kv("Breathing light", yn(s.breathingLight)),
-            ui.kv("Do not disturb", s.dnd?.let { Fmt.hm(it.startHour, it.startMinute) + "-" + Fmt.hm(it.endHour, it.endMinute) } ?: "--"),
-            ui.kv("Move reminder (provisional)", s.moveReminder?.let { "every ${it.periodMin} min, ${it.steps} steps, ${Fmt.hm(it.startHour, it.startMinute)}-${Fmt.hm(it.endHour, it.endMinute)}" } ?: "--"),
-            ui.kv("Alarms", s.alarms?.let { if (it.isEmpty()) "none" else it.joinToString { a -> Fmt.hm(a.hour, a.minute) + if (a.enabled) "" else " (off)" } } ?: "no answer"))
-        card(ui.caps("Alerts"),
-            ui.toggle("Goal reached", Config.alertGoal(act)) { Config.setAlertGoal(act, it) },
-            ui.toggle("Battery below 15%", Config.alertBattery(act)) { Config.setAlertBattery(act, it) },
-            ui.toggle("Watch disconnected > 10 min", Config.alertDisconnect(act)) { Config.setAlertDisconnect(act, it) })
+        card(row(Loc.t("Buttons"), "\u203A") { openButtons() }.apply { tag = "open-buttons" },
+            row(Loc.t("Find my watch"), "\u203A") { Commands.send(Cmd.PingWatch) },
+            row(if (d.findingPhone) Loc.t("Stop ringing") else Loc.t("Ring this phone"), "\u203A") { Commands.send(if (d.findingPhone) Cmd.StopFindPhone else Cmd.RingPhone) },
+            row(Loc.t("Send a message"), "\u203A") { sendMessage() })
 
-        val msg = ui.field("Text to show on the watch (ASCII, max 120)", "")
-        card(ui.caps("Tools"), msg,
-            ui.row(ui.pill("Send text to watch") { Commands.send(Cmd.SendText(msg.text.toString())); msg.setText("") }, ui.pill("Find my watch") { Commands.send(Cmd.PingWatch) }).also { (it.layoutParams as? LinearLayout.LayoutParams) },
-            ui.row(ui.pill(if (d.syncing) "Syncing..." else "Sync now") { Commands.send(Cmd.SyncNow) }, ui.pill(if (d.findingPhone) "Stop ringing" else "Ring this phone") { Commands.send(if (d.findingPhone) Cmd.StopFindPhone else Cmd.RingPhone) }),
-            ui.text("Texts and Find my watch write a notification to the watch. The watch does not confirm that it displayed it.", 11f, Colors.MUTED))
+        card(ui.toggle(Loc.t("Goal reached alert"), Config.alertGoal(act)) { Config.setAlertGoal(act, it) },
+            ui.toggle(Loc.t("Battery below 15%"), Config.alertBattery(act)) { Config.setAlertBattery(act, it) },
+            ui.toggle(Loc.t("Disconnected over 10 min"), Config.alertDisconnect(act)) { Config.setAlertDisconnect(act, it) })
+
+        card(ui.kv(Loc.t("Step goal (set on the watch)"), Fmt.steps(d.goal)), ui.kv(Loc.t("Firmware"), d.firmware ?: "--"))
+    }
+
+    private fun sendMessage() {
+        val field = ui.field(Loc.t("Plain English letters, max 120"), "")
+        android.app.AlertDialog.Builder(act).setTitle(Loc.t("Send to watch")).setView(field)
+            .setPositiveButton(Loc.t("Send")) { _, _ -> Commands.send(Cmd.SendText(field.text.toString())) }
+            .setNegativeButton(Loc.t("Cancel"), null).show()
     }
 }
 
-class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestart: () -> Unit) : Screen(a, u, db) {
-    override val title = "Settings"
+class ButtonsScreen(a: Activity, u: Ui, db: HistoryDb, private val back: () -> Unit) : Screen(a, u, db) {
+    override val title = Loc.t("Buttons")
+    override fun build(): View = column().apply {
+        add(ui.text(Loc.t("\u2039 Watch"), 15f, Colors.TEXT2).apply {
+            tag = "back"; isClickable = true; isFocusable = true
+            minimumHeight = ui.dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
+            setOnClickListener { back() }
+        }, 0)
+        add(ui.text(Loc.t("Buttons"), 34f, bold = true))
+        add(buttonsCard(act, ui))
+    }
+    override fun render(d: WatchData) {}
+}
+
+class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestart: () -> Unit, private val back: () -> Unit) : Screen(a, u, db) {
+    override val title = Loc.t("Settings")
     private lateinit var logView: TextView
     private val intervals = intArrayOf(1, 3, 5, 10, 30)
     override fun build(): View = column().apply {
-        add(ui.text("Settings", 26f, bold = true), 0)
-        val url = ui.field("Endpoint URL", Config.url(act), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        add(ui.text(Loc.t("\u2039 Today"), 15f, Colors.TEXT2).apply {
+            tag = "back"; isClickable = true; isFocusable = true
+            minimumHeight = ui.dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
+            setOnClickListener { back() }
+        }, 0)
+        add(ui.text(Loc.t("Settings"), 34f, bold = true))
+
+        // Appearance, accent, language and units: the settings work rebuilt on his screen shape.
+        val appearance = ui.segmented(listOf(Loc.t("Light"), Loc.t("Dark"), Loc.t("System")),
+            Appearance.all.indexOf(Config.appearance(act)).coerceAtLeast(0)) { i ->
+            Config.setAppearance(act, Appearance.all[i]); onSaveRestart()
+        }
+        add(ui.card(ui.caps(Loc.t("Appearance")), appearance), 14)
+        val grid = ui.swatchGrid(Config.accent(act)) { a -> Config.setAccent(act, a.key); onSaveRestart() }
+        add(ui.card(ui.caps(Loc.t("Accent")), grid), 12)
+        val language = ui.segmented(listOf("English", "\u0627\u0644\u0639\u0631\u0628\u064a\u0629"), if (Loc.rtl) 1 else 0) { i ->
+            Config.setLanguage(act, if (i == 1) Loc.AR else Loc.EN); onSaveRestart()
+        }
+        add(ui.card(ui.caps(Loc.t("Language")), language), 12)
+        val units = ui.segmented(listOf(Loc.t("Metric"), Loc.t("Imperial")), if (Config.imperial(act)) 1 else 0) { i ->
+            Config.setUnits(act, if (i == 1) UnitSystem.IMPERIAL else UnitSystem.METRIC); onSaveRestart()
+        }
+        add(ui.card(ui.caps(Loc.t("Units")), units), 12)
+
+        val url = ui.field(Loc.t("Endpoint URL"), Config.url(act), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         val hasSecret = Config.secret(act).isNotBlank()
-        val secret = ui.field("New secret (same as bridge/public_secret.txt)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).apply { visibility = if (hasSecret) View.GONE else View.VISIBLE }
-        val secretRow = ui.kv("Secret", if (hasSecret) "saved, encrypted" else "not set", Colors.MUTED)
+        val secret = ui.field(Loc.t("Secret (the same one the bridge uses)"), "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).apply { visibility = if (hasSecret) View.GONE else View.VISIBLE }
+        val secretRow = ui.kv(Loc.t("Secret"), if (hasSecret) Loc.t("saved, encrypted") else Loc.t("not set"), Colors.MUTED)
         val replace = ui.pill(if (hasSecret) "Replace secret" else "Save settings") { if (secret.visibility == View.GONE) secret.visibility = View.VISIBLE else commit(url, secret) }
-        add(ui.card(ui.caps("Publishing"), ui.toggle("Publish to website", Config.publishEnabled(act)) { Config.setPublishEnabled(act, it); onSaveRestart() },
-            ui.text("Endpoint", 12f, Colors.MUTED), url, secretRow, secret, replace,
+        add(ui.card(ui.caps(Loc.t("Publishing")), ui.toggle(Loc.t("Publish to website"), Config.publishEnabled(act)) { Config.setPublishEnabled(act, it); onSaveRestart() },
+            ui.text(Loc.t("Endpoint"), 12f, Colors.MUTED), url, secretRow, secret, replace,
             ui.text("The secret is stored encrypted with the Android Keystore and is never shown again.", 11f, Colors.MUTED)))
 
         val stepBtn = ui.pill("Step refresh: every ${Config.stepIntervalS(act)} s") {}
@@ -214,21 +266,25 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
             val next = intervals.firstOrNull { it > cur } ?: intervals.first()
             Config.setStepIntervalS(act, next); stepBtn.text = "Step refresh: every $next s"
         }
-        add(ui.card(ui.caps("Live"),
-            ui.toggle("Keep heart-rate sensor running", Config.keepHeartRate(act)) { Config.setKeepHeartRate(act, it) },
-            ui.toggle("Pause heart rate when battery < 20%", Config.hrBatteryGuard(act)) { Config.setHrBatteryGuard(act, it) },
+        add(ui.card(ui.caps(Loc.t("Live")),
+            ui.toggle(Loc.t("Keep heart-rate sensor running"), Config.keepHeartRate(act)) { Config.setKeepHeartRate(act, it) },
+            ui.toggle(Loc.t("Pause heart rate when battery < 20%"), Config.hrBatteryGuard(act)) { Config.setHrBatteryGuard(act, it) },
             stepBtn,
-            ui.toggle("Start when phone boots", Config.startOnBoot(act)) { Config.setStartOnBoot(act, it) },
-            ui.toggle("Watch buttons control phone media", Config.mediaKeys(act)) { Config.setMediaKeys(act, it) }))
+            ui.toggle(Loc.t("Start when phone boots"), Config.startOnBoot(act)) { Config.setStartOnBoot(act, it) }))
+        add(ui.pill(Loc.t("Publish now")) { Commands.send(Cmd.PublishNow) })
 
         val ignoring = (act.getSystemService(android.content.Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(act.packageName)
-        add(ui.card(ui.caps("Watch"), ui.kv("Battery optimisation", if (ignoring) "Unrestricted \u2713" else "Restricted", if (ignoring) Colors.GREEN else Colors.AMBER),
-            ui.pill("Battery settings") { act.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }))
+        add(ui.card(ui.caps(Loc.t("Watch")), ui.kv(Loc.t("Battery optimisation"), if (ignoring) Loc.t("Unrestricted \u2713") else Loc.t("Restricted"), if (ignoring) Colors.GREEN else Colors.AMBER),
+            ui.pill(Loc.t("Battery settings")) { act.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }))
 
         logView = ui.text("", 11f, Colors.MUTED).apply { typeface = android.graphics.Typeface.MONOSPACE }
-        add(ui.card(ui.caps("Data"), ui.text("History stays on this phone only. Only live heart rate and steps are published.", 12f, Colors.MUTED),
-            ui.row(ui.pill("Copy output") { copyOutput() }, ui.pill("Clear history", Colors.DANGER, Colors.DANGER_TEXT) { db.clearAll(); Status.log("history cleared") })))
-        add(ui.card(ui.caps("Diagnostics"), logView))
+        add(ui.card(ui.caps(Loc.t("Data")), ui.text("History stays on this phone only. Only live heart rate and steps are published.", 12f, Colors.MUTED),
+            ui.row(ui.pill(Loc.t("Copy output")) { copyOutput() }, ui.pill(Loc.t("Clear history"), Colors.DANGER, Colors.DANGER_TEXT) { db.clearAll(); Status.log("history cleared") })))
+        add(ui.card(ui.caps(Loc.t("Diagnostics")), logView))
+        val version = runCatching { act.packageManager.getPackageInfo(act.packageName, 0).versionName }.getOrNull() ?: ""
+        add(ui.text(Loc.t("Watch %s", version), 12f, Colors.MUTED).apply {
+            setPadding(0, ui.dp(16), 0, ui.dp(8))
+        }, 0)
     }
 
     private fun commit(url: android.widget.EditText, secret: android.widget.EditText) {
@@ -241,7 +297,7 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
     private fun copyOutput() {
         val text = Status.line.value + "\n" + Status.lines.value.joinToString("\n")
         (act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("watch6r output", text))
-        android.widget.Toast.makeText(act, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(act, Loc.t("Copied"), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     override fun render(d: WatchData) { logView.text = Status.lines.value.takeLast(25).joinToString("\n") }

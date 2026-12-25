@@ -28,6 +28,19 @@ object ChartMath {
         }
     }
 
+    /**
+     * Resting rate: the median of the lowest tenth of the last 24 h. Null until there are enough
+     * readings over enough time for the number to mean anything - an hour of min/avg/max is noise.
+     */
+    fun restingHr(samples: List<Pair<Long, Int>>): Int? {
+        val real = samples.filter { it.second > 0 }
+        if (real.size < 24) return null
+        if (real.maxOf { it.first } - real.minOf { it.first } < 6 * 3600) return null
+        val sorted = real.map { it.second }.sorted()
+        val low = sorted.take(maxOf(1, sorted.size / 10))
+        return low[low.size / 2]
+    }
+
     /** Estimated days left from (epochSeconds, percent) samples via a least-squares slope, or null when not draining. */
     fun daysLeft(samples: List<Pair<Long, Int>>): Double? {
         if (samples.size < 3) return null
@@ -46,11 +59,11 @@ object ChartMath {
 /** A thin line chart with inner padding so the stroke never touches the card edge. */
 class Sparkline(ctx: Context) : View(ctx) {
     var values: List<Float?> = emptyList(); set(v) { field = v; invalidate() }
-    var color: Int = 0xFFFF4D6D.toInt()
+    var color: Int = Colors.HEART
     var fixedMin: Float? = null
     var fixedMax: Float? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * resources.displayMetrics.density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8B93A1.toInt(); textSize = 12f * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
+    private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.MUTED; textSize = 12f * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
 
     override fun onDraw(c: Canvas) {
         val pad = 6f * resources.displayMetrics.density
@@ -76,12 +89,12 @@ class Ring(ctx: Context) : View(ctx) {
     var progress = 0f; set(v) { field = v.coerceIn(0f, 1f); invalidate() }
     var centre = "--"; set(v) { field = v; invalidate() }
     var caption = ""; set(v) { field = v; invalidate() }
-    var accent = 0xFF2ECC71.toInt()
+    var accent = Colors.GREEN
     private val d = resources.displayMetrics
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; color = 0xFF262B33.toInt(); strokeCap = Paint.Cap.ROUND }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; color = Colors.FIELD; strokeCap = Paint.Cap.ROUND }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; strokeCap = Paint.Cap.ROUND }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFECEFF4.toInt(); textSize = 20f * d.scaledDensity; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8B93A1.toInt(); textSize = 12f * d.scaledDensity; textAlign = Paint.Align.CENTER }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.TEXT; textSize = 32f * d.scaledDensity; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.MUTED; textSize = 12f * d.scaledDensity; textAlign = Paint.Align.CENTER }
 
     override fun onDraw(c: Canvas) {
         val pad = arc.strokeWidth
@@ -99,11 +112,11 @@ class Ring(ctx: Context) : View(ctx) {
 class Bars(ctx: Context) : View(ctx) {
     var values: List<Float> = emptyList(); set(v) { field = v; invalidate() }
     var labels: List<String> = emptyList(); set(v) { field = v; invalidate() }
-    var colorOld = 0xFF1F7A47.toInt()
-    var colorLast = 0xFF2ECC71.toInt()
+    var colorOld = Colors.MUTED
+    var colorLast = Colors.GREEN
     private val d = resources.displayMetrics
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8B93A1.toInt(); textSize = 11f * d.scaledDensity; textAlign = Paint.Align.CENTER }
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.MUTED; textSize = 11f * d.scaledDensity; textAlign = Paint.Align.CENTER }
 
     override fun onDraw(c: Canvas) {
         if (values.isEmpty()) { t.textAlign = Paint.Align.CENTER; c.drawText("no data yet", width / 2f, height / 2f, t); return }

@@ -95,7 +95,7 @@ class WatchService : Service() {
     }
 
     override fun onDestroy() {
-        phone.stopRinging()
+        phone.release()
         scope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
         db.close()
@@ -117,7 +117,7 @@ class WatchService : Service() {
         }.joinToString(" \u00B7 ")
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Watch 6R")
+            .setContentTitle("Watch")
             .setContentText(if (extra.isEmpty()) text else "$text \u00B7 $extra")
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop)
@@ -187,9 +187,34 @@ class WatchService : Service() {
     }
 
     /** Subscribes, runs the polling loops, and returns once the link drops. */
+    /** Wall-clock ms of the previous 0x67 transport frame, for the measured double-tap gap. */
+    private var lastTransportMs = 0L
+
+    /** Hex of every unhandled packet already logged, so a repeat is silent. */
+    private val seenUnknown = java.util.Collections.synchronizedSet(HashSet<String>())
+
     private suspend fun session(link: GattLink, pub: Publisher?) = coroutineScope {
         val ws = WatchSession(link) { packet ->
-            Protocol.decodeWatchEvent(packet.raw)?.let { phone.handle(it) }
+            val event = Protocol.decodeWatchEvent(packet.raw)
+            if (event != null) {
+                // Timestamp every 0x67 transport frame and log the gap since the previous one:
+                // the double-press window has to come from a measured tap gap, not a guess.
+                if (packet.raw.size == 6 && packet.raw[4] == 0x67.toByte()) {
+                    val now = System.currentTimeMillis()
+                    val gap = if (lastTransportMs == 0L) -1 else now - lastTransportMs
+                    lastTransportMs = now
+                    Status.log("0x67 arg 0x%02x  %s".format(
+                        packet.raw[5].toInt() and 0xFF,
+                        if (gap < 0) "first frame" else "$gap ms since the previous one"))
+                }
+                phone.handle(event)
+            }
+            // A chatty link sends the same unhandled packet over and over; log each distinct
+            // one once, so the log stays readable and the first sight of a new one still shows.
+            else {
+                val hex = packet.raw.joinToString(" ") { "%02x".format(it) }
+                if (seenUnknown.add(hex)) Status.log("watch: unknown packet $hex")
+            }
         }
         session = ws
         val hr = HeartRateDriver(ws, link)
@@ -215,7 +240,7 @@ class WatchService : Service() {
                 Status.log("subscribe $uuid failed: ${e.message}")
             }
         }
-        val sync = WatchSync(link, ws, db)
+        val sync = WatchSync(link, ws, db, applicationContext)
         syncer = sync
         val jobs = listOf(
             launch { activityLoop(link, pub) },

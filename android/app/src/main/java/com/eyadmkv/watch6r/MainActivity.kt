@@ -2,6 +2,8 @@ package com.eyadmkv.watch6r
 
 import android.Manifest
 import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -21,7 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Four tabs: Today, History, Watch, Settings. */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var ui: Ui
     private lateinit var db: HistoryDb
     private lateinit var screens: List<Screen>
@@ -32,14 +34,19 @@ class MainActivity : Activity() {
     private var uiJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // One entry point for the palette: appearance (light/dark/system), the accent and the
+        // language all resolve here, before any view is built.
+        Theme.apply(this)
+        if (!Colors.dark) setTheme(android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         db = HistoryDb(this)
         screens = listOf(
-            TodayScreen(this, ui, db) { startOrStop() },
+            TodayScreen(this, ui, db, { select(3) }) { openHistory(it) },
             HistoryScreen(this, ui, db),
-            WatchScreen(this, ui, db),
-            SettingsScreen(this, ui, db) { if (Config.wantRunning(this)) launchService(restart = true) },
+            WatchScreen(this, ui, db, { startOrStop() }) { select(4) },
+            SettingsScreen(this, ui, db, { if (Config.wantRunning(this)) launchService(restart = true) }) { select(0) },
+            ButtonsScreen(this, ui, db) { select(2) },
         )
         val pad = ui.dp(16)
         val root = LinearLayout(this).apply {
@@ -58,12 +65,31 @@ class MainActivity : Activity() {
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         val bar = LinearLayout(this).apply { setBackgroundColor(Colors.CARD) }
-        screens.forEachIndexed { i, s ->
-            val t = TextView(this).apply { text = s.title; textSize = 13f; gravity = Gravity.CENTER; setPadding(0, ui.dp(14), 0, ui.dp(14)); setOnClickListener { select(i) } }
+        screens.take(3).forEachIndexed { i, s ->
+            val t = TextView(this).apply {
+                tag = "tab-$i"
+                text = Loc.t(s.title); textSize = 13f; gravity = Gravity.CENTER
+                setPadding(0, ui.dp(14), 0, ui.dp(14)); setOnClickListener { select(i) }
+            }
             tabs += t; bar.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         }
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        root.layoutDirection = if (Loc.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         setContentView(root)
+        // Light theme needs dark icons; dark theme must clear the flags or it keeps dark icons on a
+        // dark bar. Both paths are explicit so a recreate in either direction lands correctly.
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (Colors.dark) 0
+            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when (current) {
+                    3 -> select(0)
+                    4 -> select(2)
+                    else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+                }
+            }
+        })
         select(0)
     }
 
@@ -76,6 +102,16 @@ class MainActivity : Activity() {
             t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         screens[i].render(AppState.data.value)
+    }
+
+    private fun openHistory(section: String) {
+        select(1)
+        val scroll = views[1] as ScrollView
+        scroll.post {
+            val card = scroll.findViewWithTag<View>(section) ?: return@post
+            val body = card.parent as View
+            scroll.smoothScrollTo(0, body.top + card.top)
+        }
     }
 
     private fun barInsets(insets: WindowInsets): Pair<Int, Int> =
@@ -121,7 +157,7 @@ class MainActivity : Activity() {
         if (missing.isEmpty()) launchService() else requestPermissions(missing.toTypedArray(), REQUEST_PERMS)
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_PERMS) return
         // Denying the notification permission is fine; denying Bluetooth is not.
