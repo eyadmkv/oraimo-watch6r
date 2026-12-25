@@ -291,5 +291,19 @@ object Loc {
         "MIT licence. The app talks to the watch over Bluetooth and publishes only what you turn on." to
             "رخصة MIT. يتحدث التطبيق مع الساعة عبر البلوتوث ولا ينشر إلا ما تشغله.",
         "%s steps" to "%s خطوة",
+
+        // phone notifications
+        "Phone notifications" to "إشعارات الهاتف",
+        "Send phone notifications to the watch" to "أرسل إشعارات الهاتف إلى الساعة",
+        "Notification access" to "الوصول إلى الإشعارات",
+        "Allowed" to "مسموح",
+        "Not allowed" to "غير مسموح",
+        "Allow notification access" to "اسمح بالوصول إلى الإشعارات",
+        "Which apps" to "أي تطبيقات",
+        "All apps" to "كل التطبيقات",
+        "%d apps" to "%d تطبيقات",
+        "Which apps are forwarded?" to "أي التطبيقات تُرسل؟",
+        "One line per notification: the app name and the title, up to 120 Latin letters. Ongoing notifications and this app's own alerts are never sent." to
+            "سطر واحد لكل إشعار: اسم التطبيق والعنوان، حتى 120 حرفًا لاتينيًا. الإشعارات المستمرة وإشعارات هذا التطبيق لا تُرسل أبدًا.",
     )
 }

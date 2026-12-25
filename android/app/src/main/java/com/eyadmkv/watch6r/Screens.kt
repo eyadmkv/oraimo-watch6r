@@ -273,6 +273,30 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
             ui.toggle(Loc.t("Start when phone boots"), Config.startOnBoot(act)) { Config.setStartOnBoot(act, it) }))
         add(ui.pill(Loc.t("Publish now")) { Commands.send(Cmd.PublishNow) })
 
+        // Phone notifications on the watch. The band gets one 0x41 message per notification; the
+        // user decides whether that happens at all and which apps are worth it.
+        val allowed = Config.forwardedApps(act)
+        val appsRow = ui.kv(Loc.t("Which apps"), if (allowed.isEmpty()) Loc.t("All apps") else Loc.t("%d apps", allowed.size))
+        appsRow.minimumHeight = ui.dp(48); appsRow.gravity = android.view.Gravity.CENTER_VERTICAL
+        appsRow.setOnClickListener {
+            chooseNotifyApps(act) { picked ->
+                Config.setForwardedApps(act, picked)
+                (appsRow.getChildAt(1) as TextView).text =
+                    if (picked.isEmpty()) Loc.t("All apps") else Loc.t("%d apps", picked.size)
+            }
+        }
+        val access = NotificationForwarder.enabled(act)
+        add(ui.card(ui.caps(Loc.t("Phone notifications")),
+            ui.toggle(Loc.t("Send phone notifications to the watch"), Config.forwardNotifications(act)) { on ->
+                Config.setForwardNotifications(act, on)
+                if (on && !NotificationForwarder.enabled(act)) act.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            },
+            ui.kv(Loc.t("Notification access"), if (access) Loc.t("Allowed") else Loc.t("Not allowed"),
+                if (access) Colors.GREEN else Colors.AMBER),
+            ui.pill(Loc.t("Allow notification access")) { act.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            appsRow,
+            ui.text(Loc.t("One line per notification: the app name and the title, up to 120 Latin letters. Ongoing notifications and this app's own alerts are never sent."), 11f, Colors.MUTED)))
+
         val ignoring = (act.getSystemService(android.content.Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(act.packageName)
         add(ui.card(ui.caps(Loc.t("Watch")), ui.kv(Loc.t("Battery optimisation"), if (ignoring) Loc.t("Unrestricted \u2713") else Loc.t("Restricted"), if (ignoring) Colors.GREEN else Colors.AMBER),
             ui.pill(Loc.t("Battery settings")) { act.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }))
@@ -285,6 +309,25 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
         add(ui.text(Loc.t("Watch %s", version), 12f, Colors.MUTED).apply {
             setPadding(0, ui.dp(16), 0, ui.dp(8))
         }, 0)
+    }
+
+    /** Multi-choice over the apps on this phone; "All apps" clears the list back to no filter. */
+    private fun chooseNotifyApps(act: Activity, done: (Set<String>) -> Unit) {
+        val pm = act.packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+            .distinctBy { it.second }.filter { it.second != act.packageName }.sortedBy { it.first.lowercase() }
+        if (apps.isEmpty()) { done(emptySet()); return }
+        val picked = Config.forwardedApps(act).toMutableSet()
+        val checked = BooleanArray(apps.size) { apps[it].second in picked }
+        android.app.AlertDialog.Builder(act)
+            .setTitle(Loc.t("Which apps are forwarded?"))
+            .setMultiChoiceItems(apps.map { it.first }.toTypedArray(), checked) { _, i, on ->
+                if (on) picked += apps[i].second else picked -= apps[i].second
+            }
+            .setPositiveButton(Loc.t("Save")) { _, _ -> done(picked) }
+            .setNeutralButton(Loc.t("All apps")) { _, _ -> done(emptySet()) }
+            .setNegativeButton(Loc.t("Cancel"), null).show()
     }
 
     private fun commit(url: android.widget.EditText, secret: android.widget.EditText) {
