@@ -33,3 +33,9 @@ PRODUCT.md
 # Local firmware research (third-party APK and analysis output)
 firmware-research/
 *.apk
+
+# Release signing material (never commit)
+*.p12
+*.jks
+*.keystore
+keystore.properties
