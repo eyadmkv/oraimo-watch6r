@@ -2,8 +2,11 @@ package com.eyadmkv.watch6r
 
 import android.Manifest
 import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -19,32 +22,31 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Three tabs: Today, History, Watch. Settings is a pushed screen behind the gear in the Today header,
- * and Publishing, Diagnostics and About are pushed from Settings. Changing appearance, accent,
- * language or units recreates the activity so every view is rebuilt against the new palette.
- */
-class MainActivity : Activity() {
+/** Four tabs: Today, History, Watch, Settings. */
+class MainActivity : ComponentActivity() {
     private lateinit var ui: Ui
     private lateinit var db: HistoryDb
-    private lateinit var tabs: List<Screen>
+    private lateinit var screens: List<Screen>
+    private val views = ArrayList<View>()
+    private val tabs = ArrayList<TextView>()
     private lateinit var content: FrameLayout
-    private lateinit var bar: LinearLayout
-    private val tabViews = ArrayList<TextView>()
-    private val pushed = ArrayList<Screen>()
-    private val built = HashMap<Screen, View>()
     private var current = 0
     private var uiJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // One entry point for the palette: appearance (light/dark/system), the accent and the
+        // language all resolve here, before any view is built.
         Theme.apply(this)
+        if (!Colors.dark) setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+        super.onCreate(savedInstanceState)
         ui = Ui(this)
         db = HistoryDb(this)
-        tabs = listOf(
-            TodayScreen(this, ui, db, { startOrStop() }, { openSettings() }),
+        screens = listOf(
+            TodayScreen(this, ui, db, { select(3) }) { openHistory(it) },
             HistoryScreen(this, ui, db),
-            WatchScreen(this, ui, db),
+            WatchScreen(this, ui, db, { startOrStop() }) { select(4) },
+            SettingsScreen(this, ui, db, { if (Config.wantRunning(this)) launchService(restart = true) }) { select(0) },
+            ButtonsScreen(this, ui, db) { select(2) },
         )
         val pad = ui.dp(16)
         val root = LinearLayout(this).apply {
@@ -57,85 +59,59 @@ class MainActivity : Activity() {
             }
         }
         content = FrameLayout(this)
-        tabs.forEach { s ->
-            val v = scrollFor(s)
-            built[s] = v
-            content.addView(v)
+        screens.forEach { s ->
+            val v = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(s.build().also { it.setPadding(pad, pad, pad, pad + ui.dp(8)) }) }
+            views += v; content.addView(v)
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        bar = LinearLayout(this).apply { setBackgroundColor(Colors.CARD) }
-        tabs.forEachIndexed { i, s ->
+        val bar = LinearLayout(this).apply { setBackgroundColor(Colors.CARD) }
+        screens.take(3).forEachIndexed { i, s ->
             val t = TextView(this).apply {
                 tag = "tab-$i"
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setPadding(0, ui.dp(14), 0, ui.dp(14))
-                setOnClickListener { select(i) }
+                text = Loc.t(s.title); textSize = 13f; gravity = Gravity.CENTER
+                setPadding(0, ui.dp(14), 0, ui.dp(14)); setOnClickListener { select(i) }
             }
-            tabViews += t; bar.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            tabs += t; bar.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         }
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
         root.layoutDirection = if (Loc.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         setContentView(root)
-        window.decorView.layoutDirection = if (Loc.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-        root.requestLayout()
+        // Light theme needs dark icons; dark theme must clear the flags or it keeps dark icons on a
+        // dark bar. Both paths are explicit so a recreate in either direction lands correctly.
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (Colors.dark) 0
+            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when (current) {
+                    3 -> select(0)
+                    4 -> select(2)
+                    else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+                }
+            }
+        })
         select(0)
-    }
-
-    private fun scrollFor(s: Screen): View = ScrollView(this).apply {
-        isVerticalScrollBarEnabled = false
-        setBackgroundColor(Colors.BG)
-        val pad = ui.dp(16)
-        addView(s.build().also { it.setPadding(pad, pad, pad, pad + ui.dp(8)) })
-    }
-
-    private fun viewOf(s: Screen): View = built.getOrPut(s) {
-        val v = scrollFor(s)
-        content.addView(v)
-        v
     }
 
     private fun select(i: Int) {
         current = i
-        pushed.clear()
-        show()
-    }
-
-    private fun show() {
-        val top = pushed.lastOrNull()
-        tabs.forEachIndexed { k, s -> built[s]?.visibility = if (top == null && k == current) View.VISIBLE else View.GONE }
-        pushed.forEach { s -> viewOf(s).visibility = if (s === top) View.VISIBLE else View.GONE }
-        built[tabs[current]]?.visibility = if (top == null) View.VISIBLE else View.GONE
-        bar.visibility = if (top == null) View.VISIBLE else View.GONE
-        tabViews.forEachIndexed { k, t ->
-            val on = k == current && top == null
-            t.text = tabs[k].title
-            t.setTextColor(if (on) Colors.ACCENT else Colors.MUTED)
-            t.typeface = ui.face(on)
+        views.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
+        tabs.forEachIndexed { k, t ->
+            t.text = (if (k == i) "\u25CF " else "") + screens[k].title
+            t.setTextColor(if (k == i) Colors.GREEN else Colors.MUTED)
+            t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
-        if (top != null) top.render(AppState.data.value) else tabs[current].render(AppState.data.value)
+        screens[i].render(AppState.data.value)
     }
 
-    private fun push(s: Screen) {
-        pushed.add(s)
-        show()
-    }
-
-    private fun pop() {
-        if (pushed.isNotEmpty()) pushed.removeAt(pushed.size - 1)
-        show()
-    }
-
-    private fun openSettings() {
-        push(SettingsScreen(this, ui, db, onBack = { pop() }, onChanged = { recreate() },
-            onPublishing = { push(PublishingScreen(this, ui, db, onBack = { pop() }, onSaveRestart = { if (Config.wantRunning(this)) launchService(restart = true) })) },
-            onDiagnostics = { push(DiagnosticsScreen(this, ui, db, onBack = { pop() })) },
-            onAbout = { push(AboutScreen(this, ui, db, onBack = { pop() })) }))
-    }
-
-    @Deprecated("Plain Activity: the back button is the system back.")
-    override fun onBackPressed() {
-        if (pushed.isNotEmpty()) pop() else super.onBackPressed()
+    private fun openHistory(section: String) {
+        select(1)
+        val scroll = views[1] as ScrollView
+        scroll.post {
+            val card = scroll.findViewWithTag<View>(section) ?: return@post
+            val body = card.parent as View
+            scroll.smoothScrollTo(0, body.top + card.top)
+        }
     }
 
     private fun barInsets(insets: WindowInsets): Pair<Int, Int> =
@@ -145,10 +121,11 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         uiJob = CoroutineScope(Dispatchers.Main).launch {
-            while (true) { // once a second so the "s ago" values tick
-                val top = pushed.lastOrNull()
-                if (top != null) top.render(AppState.data.value) else tabs[current].render(AppState.data.value)
-                delay(1_000)
+            launch {
+                while (true) { // once a second so the "s ago" values tick
+                    screens[current].render(AppState.data.value)
+                    delay(1_000)
+                }
             }
         }
     }
@@ -180,7 +157,7 @@ class MainActivity : Activity() {
         if (missing.isEmpty()) launchService() else requestPermissions(missing.toTypedArray(), REQUEST_PERMS)
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_PERMS) return
         // Denying the notification permission is fine; denying Bluetooth is not.

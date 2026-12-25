@@ -127,7 +127,7 @@ class Ui(val ctx: Context) {
             cells.forEachIndexed { i, t ->
                 val on = i == sel
                 t.background = if (on) roundedPx(Colors.PILL, inner / 2f) else null
-                t.setTextColor(if (on) Colors.ACCENT else Colors.TEXT2)
+                t.setTextColor(if (on) Colors.TEXT else Colors.TEXT2)
                 t.typeface = face(on)
             }
         }

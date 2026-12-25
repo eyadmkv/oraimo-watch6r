@@ -174,6 +174,25 @@ class AlertsAndChartTest {
         assertEquals(25f, p[0]!!.second, 0.01f) // flat data sits mid-height, no divide by zero
     }
 
+    /** 0x67 arguments: play (0x00), toggle (0x06) and pause (0x07) are one action on the phone. */
+    @Test fun sideButtonTransportArgumentsAllToggle() {
+        fun frame(arg: Int) = byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x00, 0x06, 0x67, arg.toByte())
+        for (arg in listOf(0x00, 0x06, 0x07)) {
+            assertEquals("0x67 arg 0x%02x".format(arg), Protocol.WatchEvent.PLAY_PAUSE, Protocol.decodeWatchEvent(frame(arg)))
+        }
+        assertEquals(Protocol.WatchEvent.PREVIOUS_TRACK, Protocol.decodeWatchEvent(frame(0x01)))
+        assertEquals(Protocol.WatchEvent.NEXT_TRACK, Protocol.decodeWatchEvent(frame(0x02)))
+        assertEquals(Protocol.WatchEvent.VOLUME_UP, Protocol.decodeWatchEvent(frame(0x04)))
+        assertEquals(Protocol.WatchEvent.VOLUME_DOWN, Protocol.decodeWatchEvent(frame(0x05)))
+    }
+
+    @Test fun anUnknownSideButtonArgumentIsNotAnEvent() {
+        val unknown = byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x00, 0x06, 0x67, 0x7F)
+        assertNull(Protocol.decodeWatchEvent(unknown))
+        val shortFrame = byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x00, 0x06, 0x67)
+        assertNull(Protocol.decodeWatchEvent(shortFrame))
+    }
+
     @Test fun formatting() {
         assertEquals("12 s ago", Fmt.age(12)); assertEquals("5 min ago", Fmt.age(300)); assertEquals("2 h ago", Fmt.age(7300))
         assertEquals("4.8 km", Fmt.km(4800)); assertEquals("6,603", Fmt.steps(6603)); assertEquals("eyadmkv.vercel.app", Fmt.host("https://eyadmkv.vercel.app/api/watch"))

@@ -187,13 +187,28 @@ class WatchService : Service() {
     }
 
     /** Subscribes, runs the polling loops, and returns once the link drops. */
+    /** Wall-clock ms of the previous 0x67 transport frame, for the measured double-tap gap. */
+    private var lastTransportMs = 0L
+
     /** Hex of every unhandled packet already logged, so a repeat is silent. */
     private val seenUnknown = java.util.Collections.synchronizedSet(HashSet<String>())
 
     private suspend fun session(link: GattLink, pub: Publisher?) = coroutineScope {
         val ws = WatchSession(link) { packet ->
             val event = Protocol.decodeWatchEvent(packet.raw)
-            if (event != null) phone.handle(event)
+            if (event != null) {
+                // Timestamp every 0x67 transport frame and log the gap since the previous one:
+                // the double-press window has to come from a measured tap gap, not a guess.
+                if (packet.raw.size == 6 && packet.raw[4] == 0x67.toByte()) {
+                    val now = System.currentTimeMillis()
+                    val gap = if (lastTransportMs == 0L) -1 else now - lastTransportMs
+                    lastTransportMs = now
+                    Status.log("0x67 arg 0x%02x  %s".format(
+                        packet.raw[5].toInt() and 0xFF,
+                        if (gap < 0) "first frame" else "$gap ms since the previous one"))
+                }
+                phone.handle(event)
+            }
             // A chatty link sends the same unhandled packet over and over; log each distinct
             // one once, so the log stays readable and the first sight of a new one still shows.
             else {

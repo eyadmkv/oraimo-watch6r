@@ -40,8 +40,8 @@ object Accents {
  * The active palette. Theme.apply fills it before any view is built; changing appearance, accent or
  * language recreates the activity, so every screen is rebuilt against the new values.
  *
- * Accent touches: ring, primary button, live dot, selected tab, toggle track, segmented selected
- * label, focus ring, selected swatch. It never touches HEART, AMBER or the SLEEP ramp.
+ * Accent touches buttons, tabs and switches only. Steps green, heart red and the sleep ramp are
+ * meanings: they must not move when the accent changes, and ThemeTest checks that.
  */
 object Colors {
     var dark = true
@@ -56,15 +56,25 @@ object Colors {
     var MUTED = 0xFFA8AEAB.toInt()
     var ACCENT = 0xFF86C7A2.toInt()
     var ON_ACCENT = 0xFF0F1112.toInt()
+
+    /** Steps, connection and battery: a meaning, never the accent, so it does not move with it. */
+    var GREEN = 0xFF4CC38A.toInt()
+    var ON_GREEN = 0xFF07210F.toInt()
     var HEART = 0xFFFF6F6F.toInt()
     var AMBER = 0xFFF5B83D.toInt()
     var DANGER = 0xFF3A1F22.toInt()
     var DANGER_TEXT = 0xFFFF8A8A.toInt()
 
     /** Sleep stage ramp, darkest first. A scale, never decoration, and never the accent. */
-    var SLEEP = listOf(0xFF5B6BFF.toInt(), 0xFF7F8EFF.toInt(), 0xFFB3BCFF.toInt())
+    var SLEEP_RAMP = listOf(0xFF5B6BFF.toInt(), 0xFF7F8EFF.toInt(), 0xFFB3BCFF.toInt())
 
-    fun sleepFor(code: Int): Int = SLEEP[code.coerceIn(0, SLEEP.size - 1)]
+    /** Sleep as one colour, for a label or a total. Indigo: a meaning, not the accent. */
+    val SLEEP get() = SLEEP_RAMP[0]
+
+    /** Secondary surface; his name for the field colour. */
+    val BUTTON get() = FIELD
+
+    fun sleepFor(code: Int): Int = SLEEP_RAMP[code.coerceIn(0, SLEEP_RAMP.size - 1)]
 }
 
 object Theme {
@@ -83,17 +93,19 @@ object Theme {
             Colors.TRACK = 0xFF2C2C2E.toInt(); Colors.PILL = 0xFF3A3E40.toInt(); Colors.HAIR = 0xFF24282A.toInt()
             Colors.TEXT = 0xFFECEFF4.toInt(); Colors.TEXT2 = 0xFFC7CCCA.toInt(); Colors.MUTED = 0xFFA8AEAB.toInt()
             Colors.ACCENT = a.dark; Colors.ON_ACCENT = 0xFF0F1112.toInt()
+            Colors.GREEN = 0xFF4CC38A.toInt(); Colors.ON_GREEN = 0xFF07210F.toInt()
             Colors.HEART = 0xFFFF6F6F.toInt(); Colors.AMBER = 0xFFF5B83D.toInt()
             Colors.DANGER = 0xFF3A1F22.toInt(); Colors.DANGER_TEXT = 0xFFFF8A8A.toInt()
-            Colors.SLEEP = listOf(0xFF5B6BFF.toInt(), 0xFF7F8EFF.toInt(), 0xFFB3BCFF.toInt())
+            Colors.SLEEP_RAMP = listOf(0xFF5B6BFF.toInt(), 0xFF7F8EFF.toInt(), 0xFFB3BCFF.toInt())
         } else {
             Colors.BG = 0xFFF2F2F4.toInt(); Colors.CARD = 0xFFFFFFFF.toInt(); Colors.FIELD = 0xFFEFF0F2.toInt()
             Colors.TRACK = 0xFFE6E6E8.toInt(); Colors.PILL = 0xFFFFFFFF.toInt(); Colors.HAIR = 0xFFE8E9EB.toInt()
             Colors.TEXT = 0xFF111315.toInt(); Colors.TEXT2 = 0xFF3C4147.toInt(); Colors.MUTED = 0xFF63686D.toInt()
             Colors.ACCENT = a.light; Colors.ON_ACCENT = 0xFFFFFFFF.toInt()
+            Colors.GREEN = 0xFF256548.toInt(); Colors.ON_GREEN = 0xFFFFFFFF.toInt()
             Colors.HEART = 0xFFC4291C.toInt(); Colors.AMBER = 0xFF855800.toInt()
             Colors.DANGER = 0xFFFBEAE8.toInt(); Colors.DANGER_TEXT = 0xFFB3261E.toInt()
-            Colors.SLEEP = listOf(0xFF3343B4.toInt(), 0xFF5A69E0.toInt(), 0xFF7C8AE8.toInt())
+            Colors.SLEEP_RAMP = listOf(0xFF3343B4.toInt(), 0xFF5A69E0.toInt(), 0xFF7C8AE8.toInt())
         }
         Loc.apply(ctx)
     }

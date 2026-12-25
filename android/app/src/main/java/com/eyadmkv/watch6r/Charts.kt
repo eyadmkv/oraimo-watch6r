@@ -5,10 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextDirectionHeuristics
-import android.text.TextPaint
 import android.view.View
 import kotlin.math.max
 import kotlin.math.min
@@ -73,7 +69,7 @@ class Sparkline(ctx: Context) : View(ctx) {
         val pad = 6f * resources.displayMetrics.density
         val w = width - 2 * pad; val h = height - 2 * pad
         if (values.none { it != null } || w <= 0 || h <= 0) {
-            c.drawText(Loc.t("no data yet"), width / 2f, height / 2f, empty); return
+            c.drawText("no data yet", width / 2f, height / 2f, empty); return
         }
         paint.color = color
         val pts = ChartMath.scale(values, w, h, fixedMin, fixedMax)
@@ -93,26 +89,12 @@ class Ring(ctx: Context) : View(ctx) {
     var progress = 0f; set(v) { field = v.coerceIn(0f, 1f); invalidate() }
     var centre = "--"; set(v) { field = v; invalidate() }
     var caption = ""; set(v) { field = v; invalidate() }
-    var accent = Colors.ACCENT
+    var accent = Colors.GREEN
     private val d = resources.displayMetrics
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; color = Colors.TRACK; strokeCap = Paint.Cap.ROUND }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; color = Colors.FIELD; strokeCap = Paint.Cap.ROUND }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f * d.density; strokeCap = Paint.Cap.ROUND }
-    private val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.TEXT; textSize = 20f * d.scaledDensity; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.MUTED; textSize = 12f * d.scaledDensity; textAlign = Paint.Align.CENTER }
-
-    /**
-     * Canvas.drawText lays a string out left to right and never reorders it, so a caption like
-     * "من 8,000" would come out with the number on the wrong side in Arabic. StaticLayout with an
-     * explicit direction runs the same bidi algorithm a TextView does.
-     */
-    private fun layout(text: String, paint: TextPaint): StaticLayout? {
-        if (text.isEmpty() || width <= 0) return null
-        return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setTextDirection(if (Loc.rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
-            .setIncludePad(false)
-            .build()
-    }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.TEXT; textSize = 32f * d.scaledDensity; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.MUTED; textSize = 12f * d.scaledDensity; textAlign = Paint.Align.CENTER }
 
     override fun onDraw(c: Canvas) {
         val pad = arc.strokeWidth
@@ -121,13 +103,8 @@ class Ring(ctx: Context) : View(ctx) {
         c.drawArc(r, 0f, 360f, false, track)
         arc.color = accent
         if (progress > 0f) c.drawArc(r, -90f, 360f * progress, false, arc)
-        val num = layout(centre, big)
-        val cap = layout(caption, small)
-        if (num == null) return
-        val total = num.height + (cap?.height ?: 0)
-        var y = (height - total) / 2f
-        c.save(); c.translate(0f, y); num.draw(c); c.restore()
-        if (cap != null) { y += num.height; c.save(); c.translate(0f, y); cap.draw(c); c.restore() }
+        c.drawText(centre, width / 2f, height / 2f + big.textSize / 4f, big)
+        c.drawText(caption, width / 2f, height / 2f + big.textSize / 4f + small.textSize * 1.4f, small)
     }
 }
 
@@ -135,14 +112,14 @@ class Ring(ctx: Context) : View(ctx) {
 class Bars(ctx: Context) : View(ctx) {
     var values: List<Float> = emptyList(); set(v) { field = v; invalidate() }
     var labels: List<String> = emptyList(); set(v) { field = v; invalidate() }
-    var colorOld = Colors.TRACK
-    var colorLast = Colors.ACCENT
+    var colorOld = Colors.MUTED
+    var colorLast = Colors.GREEN
     private val d = resources.displayMetrics
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.MUTED; textSize = 11f * d.scaledDensity; textAlign = Paint.Align.CENTER }
 
     override fun onDraw(c: Canvas) {
-        if (values.isEmpty()) { t.textAlign = Paint.Align.CENTER; c.drawText(Loc.t("no data yet"), width / 2f, height / 2f, t); return }
+        if (values.isEmpty()) { t.textAlign = Paint.Align.CENTER; c.drawText("no data yet", width / 2f, height / 2f, t); return }
         val pad = 8f * d.density
         val labelH = t.textSize * 1.8f
         val chartH = height - labelH - pad
@@ -156,33 +133,6 @@ class Bars(ctx: Context) : View(ctx) {
             p.color = if (i == n - 1) colorLast else colorOld
             c.drawRoundRect(RectF(cx - bw / 2, pad / 2 + chartH - h, cx + bw / 2, pad / 2 + chartH), 6f * d.density, 6f * d.density, p)
             labels.getOrNull(i)?.let { c.drawText(it, cx, height - labelH / 3f, t) }
-        }
-    }
-}
-
-/**
- * A night of sleep as one bar: each stage a segment sized by how long it lasted. The ramp is the
- * fixed sleep scale (never the accent), and the lightest step still clears 3:1 against the card.
- */
-class StageBar(ctx: Context) : View(ctx) {
-    /** (stage code, minutes). Codes are the watch's: 0 awake, 1 light, 2 deep, 3 rem. */
-    var segments: List<Pair<Int, Float>> = emptyList(); set(v) { field = v; invalidate() }
-    private val d = resources.displayMetrics
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    override fun onDraw(c: Canvas) {
-        if (segments.isEmpty()) return
-        val total = segments.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1f)
-        val gap = 2f * d.density
-        val h = height.toFloat() - gap * 2
-        val r = 5f * d.density
-        var x = 0f
-        val usable = width - gap * (segments.size - 1)
-        segments.forEach { (code, minutes) ->
-            val w = usable * (minutes / total)
-            p.color = Colors.sleepFor(code)
-            c.drawRoundRect(RectF(x, gap, x + w, gap + h), r, r, p)
-            x += w + gap
         }
     }
 }

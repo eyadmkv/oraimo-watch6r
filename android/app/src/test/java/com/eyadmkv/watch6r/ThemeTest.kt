@@ -82,9 +82,9 @@ class ThemeTest {
 
     @Test fun sleepRampStaysVisibleInBothAppearances() {
         Config.setAppearance(ctx, Appearance.LIGHT); Theme.apply(ctx)
-        for (c in Colors.SLEEP) assertTrue("light sleep ${Integer.toHexString(c)}", Theme.contrast(c, Colors.CARD) >= 3.0)
+        for (c in Colors.SLEEP_RAMP) assertTrue("light sleep ${Integer.toHexString(c)}", Theme.contrast(c, Colors.CARD) >= 3.0)
         Config.setAppearance(ctx, Appearance.DARK); Theme.apply(ctx)
-        for (c in Colors.SLEEP) assertTrue("dark sleep ${Integer.toHexString(c)}", Theme.contrast(c, Colors.CARD) >= 3.0)
+        for (c in Colors.SLEEP_RAMP) assertTrue("dark sleep ${Integer.toHexString(c)}", Theme.contrast(c, Colors.CARD) >= 3.0)
     }
 
     @Test fun theAccentNeverBecomesTheHeartOrTheWarning() {
@@ -93,7 +93,7 @@ class ThemeTest {
             Config.setAccent(ctx, a.key); Theme.apply(ctx)
             assertTrue("heart stays red for ${a.key}", Theme.contrast(Colors.HEART, 0xFFC4291C.toInt()) < 1.01)
             assertTrue("amber stays amber for ${a.key}", Theme.contrast(Colors.AMBER, 0xFF855800.toInt()) < 1.01)
-            assertTrue("sleep stays blue for ${a.key}", Colors.SLEEP == listOf(0xFF3343B4.toInt(), 0xFF5A69E0.toInt(), 0xFF7C8AE8.toInt()))
+            assertTrue("sleep stays indigo for ${a.key}", Colors.SLEEP_RAMP == listOf(0xFF3343B4.toInt(), 0xFF5A69E0.toInt(), 0xFF7C8AE8.toInt()))
         }
     }
 }
