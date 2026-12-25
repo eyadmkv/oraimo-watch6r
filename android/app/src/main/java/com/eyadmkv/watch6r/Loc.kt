@@ -48,6 +48,28 @@ object Loc {
         else -> "$n مرة"
     }
 
+    /**
+     * A sleep stage or workout type as the band names it ("sober", "run", "indoor_cycling"), in the
+     * language the app is showing. The band's names are the stored keys, so a stage read from the
+     * database is still translatable; nothing that comes off the watch is ever displayed raw.
+     */
+    fun sleepStage(name: String): String = when (name) {
+        "sober" -> t("Awake")
+        // Stage 2 of the band's 0-3 coding is deep sleep; the vendor app says deep, and the English
+        // label said "restful" for the same stage, so the label is now the true one in both languages.
+        "restful", "deep" -> t("Deep")
+        else -> named(name)
+    }
+
+    fun workout(name: String): String = named(name)
+
+    private val unknownName = Regex("^unknown \\((.*)\\)$")
+
+    private fun named(name: String): String {
+        val m = unknownName.find(name) ?: return t(name)
+        return t("unknown (%s)", m.groupValues[1])
+    }
+
     /** Arabic for the strings the app shows. Keys are the English text, placeholders included. */
     private val ar = mapOf(
         // tabs and titles
@@ -113,6 +135,40 @@ object Loc {
         "%d workouts" to "%d تمارين",
         "%d min" to "%d د",
         "%s: answered %s · last reading %s" to "%s: أجابت %s · آخر قراءة %s",
+        // sleep stages and every workout type the band can send
+        "Awake" to "مستيقظ",
+        "Deep" to "عميق",
+        "light" to "خفيف",
+        "restful" to "عميق",
+        "rem" to "حركة العين",
+        "unknown (%s)" to "غير معروف (%s)",
+        "walk" to "مشي",
+        "run" to "جري",
+        "biking" to "دراجة",
+        "rope" to "نط الحبل",
+        "badminton" to "بادمنتون",
+        "basketball" to "كرة سلة",
+        "football" to "كرة قدم",
+        "swim" to "سباحة",
+        "mountaineering" to "تسلق",
+        "tennis" to "تنس",
+        "rugby" to "رغبي",
+        "golf" to "جولف",
+        "yoga" to "يوغا",
+        "fitness" to "لياقة",
+        "dancing" to "رقص",
+        "baseball" to "بيسبول",
+        "elliptical" to "إليبتيكال",
+        "indoor_cycling" to "دراجة ثابتة",
+        "free_exercise" to "تمرين حر",
+        "rowing_machine" to "تجديف",
+        // a reading the user asks for
+        "Readings" to "القياسات",
+        "Measure \u203A" to "قياس \u203A",
+        "Measuring… %d s" to "جارٍ القياس… %d ث",
+        "No answer from the watch" to "لا رد من الساعة",
+        "Connect first" to "اتصل أولًا",
+        "A reading runs the watch's sensor for about a minute. Nothing starts it unless you tap here." to "القياس يشغّل مستشعر الساعة لنحو دقيقة. لا يبدأ شيء إلا بلمسك هنا.",
         "%s: never answered · asked %s" to "%s: لم تجب أبدًا · سُئلت %s",
 
         // history

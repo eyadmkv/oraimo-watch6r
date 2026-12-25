@@ -164,6 +164,17 @@ object Protocol {
     }
 
     /**
+     * 0x6B 00 starts the SpO2 sensor. The vendor app sends 0x00 to start and 0xFF to stop; the band
+     * reports one result when it finishes and stops on its own, so the stop form is not needed.
+     * This is one of only two packets in the app that start a sensor, and both are sent only when
+     * the user taps for that reading.
+     */
+    fun spo2MeasureRequest(): ByteArray = byteArrayOf(0x00)
+
+    /** 0xB9 01 00 00: the stress measurement, group 0x01, sub-command 0x00, argument 0x00 (start). */
+    fun stressMeasureRequest(): ByteArray = byteArrayOf(0x01, 0x00, 0x00)
+
+    /**
      * True for the commands the watch answers on FEE3 and whose reply must match the request's first byte.
      * The two step-7 reads are here too: 0xAB echoes the kind byte (0x02 for blood oxygen) and 0xB9
      * echoes its reply group (0x11 for stress), so a stray measurement cannot answer a records query.

@@ -130,7 +130,7 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openHistory: (S
         sleepCard.visibility = if (spans.isEmpty()) View.GONE else View.VISIBLE
         sleepTotal.text = hm(spans.filter { it.first != "sober" }.sumOf { it.second })
         sleepStages.text = spans.groupBy { it.first }.entries.joinToString("\n") { (name, v) ->
-            "${if (name == "sober") "awake" else name}: ${hm(v.sumOf { it.second })}"
+            Loc.sleepStage(name) + ": " + hm(v.sumOf { it.second })
         }
 
         // Step 7: only what the band actually sent. No card, no placeholder, no "no data" row.
@@ -161,11 +161,11 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openHistory: (S
             workoutValue.text = when {
                 todays.size == 1 -> Loc.t("1 workout")
                 todays.isNotEmpty() -> Loc.t("%d workouts", todays.size)
-                else -> pick.name
+                else -> Loc.workout(pick.name)
             }
             val at = Decoders.watchLocal(pick.startEpoch)
             val bits = ArrayList<String>()
-            if (todays.isNotEmpty()) bits += pick.name
+            if (todays.isNotEmpty()) bits += Loc.workout(pick.name)
             val seconds = (pick.endEpoch - pick.startEpoch).takeIf { it > 0 } ?: pick.validSeconds.toLong()
             if (seconds > 0) bits += Loc.t("%d min", (seconds / 60).toInt())
             if (pick.distanceM > 0) bits += Fmt.km(pick.distanceM.toInt())
@@ -219,14 +219,14 @@ class HistoryScreen(a: Activity, u: Ui, db: HistoryDb) : Screen(a, u, db) {
 
         fun sleepViews(day: LocalDate, label: String): List<View> {
             val st = db.sleep(day)
-            return if (st.isEmpty()) listOf(ui.kv(label, Loc.t("no data from the watch"))) else listOf(ui.kv(label, "${st.size} stages")) + st.map { ui.kv("   ${it.name}", Fmt.hm(it.hour, it.minute)) }
+            return if (st.isEmpty()) listOf(ui.kv(label, Loc.t("no data from the watch"))) else listOf(ui.kv(label, "${st.size} stages")) + st.map { ui.kv("   " + Loc.sleepStage(it.name), Fmt.hm(it.hour, it.minute)) }
         }
         card(ui.caps(Loc.t("Sleep")), *(sleepViews(LocalDate.now(), Loc.t("Last night")) + sleepViews(LocalDate.now().minusDays(1), Loc.t("Night before"))).toTypedArray())
         body.getChildAt(body.childCount - 1).tag = "sleep"
 
         val w = db.workouts(10)
         card(ui.caps("Workouts (provisional times)"), *(if (w.isEmpty()) listOf<View>(ui.text(Loc.t("No workouts from the watch yet."), 13f, Colors.MUTED)) else w.map {
-            ui.kv(it.name, Loc.t("%s \u00B7 %d steps \u00B7 %d kcal", Decoders.workoutLocal(it.startEpoch).toLocalDate().toString(), it.steps, it.calories))
+            ui.kv(Loc.workout(it.name), Loc.t("%s \u00B7 %d steps \u00B7 %d kcal", Decoders.workoutLocal(it.startEpoch).toLocalDate().toString(), it.steps, it.calories))
         }).toTypedArray())
     }
 }
@@ -243,7 +243,11 @@ class WatchScreen(a: Activity, u: Ui, db: HistoryDb, private val onStartStop: ()
 
     override fun render(d: WatchData) {
         val running = d.connected || Status.line.value != "stopped"
-        val key = listOf(d.connected, running, d.battery, d.watchName, d.firmware, d.goal, d.syncing, d.findingPhone).toString()
+        val key = listOf(
+            d.connected, running, d.battery, d.watchName, d.firmware, d.goal, d.syncing, d.findingPhone,
+            d.measuring, d.measureFailed, d.measureValues, d.measureValueAtMs,
+            (AppState.wallNow() - d.measureStartedAtMs) / 5_000,
+        ).toString()
         if (key == lastKey) return
         lastKey = key
         body.removeAllViews()
@@ -262,11 +266,44 @@ class WatchScreen(a: Activity, u: Ui, db: HistoryDb, private val onStartStop: ()
             row(if (d.findingPhone) Loc.t("Stop ringing") else Loc.t("Ring this phone"), "\u203A") { Commands.send(if (d.findingPhone) Cmd.StopFindPhone else Cmd.RingPhone) },
             row(Loc.t("Send a message"), "\u203A") { sendMessage() })
 
+        // The only place a sensor is started, and only by a tap on this row, in this moment.
+        card(ui.text(Loc.t("Readings"), 15f, bold = true),
+            readingRow(VitalRead.SPO2, d),
+            readingRow(VitalRead.STRESS, d),
+            ui.text(Loc.t("A reading runs the watch's sensor for about a minute. Nothing starts it unless you tap here."), 12f, Colors.MUTED))
+
         card(ui.toggle(Loc.t("Goal reached alert"), Config.alertGoal(act)) { Config.setAlertGoal(act, it) },
             ui.toggle(Loc.t("Battery below 15%"), Config.alertBattery(act)) { Config.setAlertBattery(act, it) },
             ui.toggle(Loc.t("Disconnected over 10 min"), Config.alertDisconnect(act)) { Config.setAlertDisconnect(act, it) })
 
         card(ui.kv(Loc.t("Step goal (set on the watch)"), Fmt.steps(d.goal)), ui.kv(Loc.t("Firmware"), d.firmware ?: "--"))
+    }
+
+    /** One manual reading: a control, then the state while it runs, then the value it returned. */
+    private fun readingRow(vital: VitalRead, d: WatchData): View {
+        // Always tappable while the watch is connected: a reading that has a value can be taken
+        // again, so the row keeps its affordance instead of going dead once it has one.
+        val canTap = d.connected && !d.syncing
+        val value = when {
+            d.measuring == vital -> {
+                val s = ((AppState.wallNow() - d.measureStartedAtMs) / 1000).coerceAtLeast(0)
+                Loc.t("Measuring… %d s", s)
+            }
+            d.measureFailed == vital -> Loc.t("No answer from the watch") + " \u203A"
+            !d.connected -> Loc.t("Connect first")
+            d.measureValues[vital] != null -> {
+                val v = d.measureValues.getValue(vital)
+                (if (vital == VitalRead.SPO2) Loc.t("%d%%", v) else v.toString()) + " \u00B7 " +
+                    Fmt.since(d.measureValueAtMs[vital] ?: 0) + " \u203A"
+            }
+            else -> Loc.t("Measure \u203A")
+        }
+        return ui.kv(vital.label(), value, if (d.measuring == vital) Colors.AMBER else Colors.TEXT2).apply {
+            minimumHeight = ui.dp(48)
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            isEnabled = canTap
+            if (canTap) setOnClickListener { Commands.send(Cmd.Measure(vital)) }
+        }
     }
 
     private fun sendMessage() {
