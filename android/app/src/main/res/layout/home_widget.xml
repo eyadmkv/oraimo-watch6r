@@ -1,0 +1,28 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center" android:padding="8dp" android:background="@drawable/widget_bg">
+
+    <!-- Each line owns a share of the widget height (weights follow the designed sp sizes) and shrinks its own
+         text to fit that box, so 1.5x text scales down instead of wrapping and pushing the last line off the
+         bottom. The 110dp minimum widget is the size this has to survive. -->
+    <TextView android:id="@+id/widget_steps" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="30" android:textSize="30sp" android:textColor="@color/widget_text"
+        android:textStyle="bold" android:gravity="center" android:maxLines="1" android:includeFontPadding="false"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp"
+        android:autoSizeMaxTextSize="30sp" android:autoSizeStepGranularity="1sp" />
+    <TextView android:id="@+id/widget_goal" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="12" android:textSize="12sp" android:textColor="@color/widget_muted"
+        android:gravity="center" android:maxLines="1" android:includeFontPadding="false"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7sp"
+        android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="1sp" />
+    <TextView android:id="@+id/widget_heart" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="14" android:textSize="14sp" android:textColor="@color/widget_heart"
+        android:gravity="center" android:maxLines="1" android:includeFontPadding="false"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7sp"
+        android:autoSizeMaxTextSize="14sp" android:autoSizeStepGranularity="1sp" />
+    <TextView android:id="@+id/widget_watch" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="11" android:textSize="11sp" android:textColor="@color/widget_muted"
+        android:gravity="center" android:maxLines="1" android:includeFontPadding="false"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="5sp"
+        android:autoSizeMaxTextSize="11sp" android:autoSizeStepGranularity="1sp" />
+</LinearLayout>
