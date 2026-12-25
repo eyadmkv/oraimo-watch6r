@@ -129,7 +129,7 @@ class ScreenshotTest {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = c.get()
         for ((i, t) in listOf("Today", "History", "Watch").withIndex()) {
-            findText(a.window.decorView, t)!!.performClick()
+            findByTag(a.window.decorView, "tab-$i")!!.performClick()
             shadowOf(android.os.Looper.getMainLooper()).idle()
             shot(a, "${i + 1}-${t.lowercase()}-light")
             // Today runs past one screen once the band answers any of step 7's four reads: a second
@@ -143,7 +143,7 @@ class ScreenshotTest {
                 shadowOf(android.os.Looper.getMainLooper()).idle()
             }
         }
-        findByTag(a.window.decorView, "gear")!!.performClick()
+        findByTag(a.window.decorView, "tab-3")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(a, "4-settings-light")
         // The Diagnostics card sits at the bottom of Settings: it is where a read the band never
@@ -169,7 +169,7 @@ class ScreenshotTest {
         val d = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(d, "6-today-dark-teal")
-        findByTag(d.window.decorView, "gear")!!.performClick()
+        findByTag(d.window.decorView, "tab-3")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(d, "7-settings-dark-teal")
 
@@ -192,7 +192,7 @@ class ScreenshotTest {
         shot(r, "9-watch-ar")
         findByTag(r.window.decorView, "tab-0")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        findByTag(r.window.decorView, "gear")!!.performClick()
+        findByTag(r.window.decorView, "tab-3")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(r, "10-settings-ar")
         findByTag(r.window.decorView, "back")?.performClick()
@@ -216,7 +216,7 @@ class ScreenshotTest {
         val big = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(big, "13-today-ar-150")
-        findByTag(big.window.decorView, "gear")!!.performClick()
+        findByTag(big.window.decorView, "tab-3")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(big, "14-settings-ar-150")
         findByTag(big.window.decorView, "back")!!.performClick()
@@ -273,7 +273,7 @@ class ScreenshotTest {
         val ctl = Robolectric.buildActivity(MainActivity::class.java).setup()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         val before = ctl.get()
-        findText(before.window.decorView, "Settings")?.performClick()
+        findByTag(before.window.decorView, "tab-3")?.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shotScrolled(before, "27-settings-en-before-language", 240)
         val picked = findText(before.window.decorView, "\u0627\u0644\u0639\u0631\u0628\u064a\u0629")
@@ -304,7 +304,7 @@ class ScreenshotTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         findByTag(dk.window.decorView, "tab-0")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        findByTag(dk.window.decorView, "gear")!!.performClick()
+        findByTag(dk.window.decorView, "tab-3")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(dk, "21-dark-settings")
         // Arabic in dark, the same build.
