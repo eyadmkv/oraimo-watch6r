@@ -45,7 +45,10 @@ class MainActivity : ComponentActivity() {
             TodayScreen(this, ui, db, { select(3) }) { openHistory(it) },
             HistoryScreen(this, ui, db),
             WatchScreen(this, ui, db, { startOrStop() }) { select(4) },
-            SettingsScreen(this, ui, db, { if (Config.wantRunning(this)) launchService(restart = true) }) { select(0) },
+            SettingsScreen(this, ui, db, {
+                if (Config.wantRunning(this)) launchService(restart = true)
+                reTheme()
+            }) { select(0) },
             ButtonsScreen(this, ui, db) { select(2) },
         )
         val pad = ui.dp(16)
@@ -86,15 +89,30 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
-        select(0)
+        // A rebuild for a theme or language change must not lose the user's place.
+        select(pendingTab.coerceIn(0, screens.lastIndex))
+        views.getOrNull(pendingTab)?.let { v -> v.post { (v as? android.widget.ScrollView)?.scrollTo(0, pendingScroll) } }
     }
+
+    /**
+     * Apply appearance, accent or language now rather than at the next launch: remember the tab and
+     * the scroll position, rebuild the activity, and put the user back where they were.
+     */
+    private fun reTheme() {
+        pendingTab = current
+        pendingScroll = (views.getOrNull(current) as? android.widget.ScrollView)?.scrollY ?: 0
+        recreate()
+    }
+
+
 
     private fun select(i: Int) {
         current = i
         views.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
         tabs.forEachIndexed { k, t ->
             t.text = (if (k == i) "\u25CF " else "") + screens[k].title
-            t.setTextColor(if (k == i) Colors.GREEN else Colors.MUTED)
+            // The active tab is the accent, never the steps green: green is a meaning, a tab is not.
+            t.setTextColor(if (k == i) Colors.ACCENT else Colors.MUTED)
             t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         screens[i].render(AppState.data.value)
@@ -182,5 +200,8 @@ class MainActivity : ComponentActivity() {
         startForegroundService(Intent(this, WatchService::class.java))
     }
 
-    private companion object { const val REQUEST_PERMS = 1 }
+    private companion object {
+        var pendingTab = 0
+        var pendingScroll = 0
+ const val REQUEST_PERMS = 1 }
 }
