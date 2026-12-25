@@ -168,6 +168,12 @@ data class WatchData(
     val lastSyncAtMs: Long = 0,
     val lastPushAtMs: Long = 0, val lastPushOk: Boolean? = null, val lastPushDetail: String = "",
     val findingPhone: Boolean = false,
+    // A reading the user asked for, in flight or finished. Never set by a sync.
+    val measuring: VitalRead? = null,
+    val measureStartedAtMs: Long = 0,
+    val measureValues: Map<VitalRead, Int> = emptyMap(),
+    val measureValueAtMs: Map<VitalRead, Long> = emptyMap(),
+    val measureFailed: VitalRead? = null,
 )
 
 object AppState {

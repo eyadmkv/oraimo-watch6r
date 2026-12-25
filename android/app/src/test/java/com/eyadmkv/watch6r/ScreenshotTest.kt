@@ -143,6 +143,25 @@ class ScreenshotTest {
                 shadowOf(android.os.Looper.getMainLooper()).idle()
             }
         }
+        // A manual reading has three visible states: running, answered, and the window passing with
+        // no answer. The Watch tab is the only place any of them can start.
+        val beforeReading = AppState.data.value
+        AppState.data.value = beforeReading.copy(measuring = VitalRead.SPO2, measureStartedAtMs = AppState.wallNow() - 12_000)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        shot(a, "3b-watch-measuring-light")
+        AppState.data.value = beforeReading.copy(
+            measureValues = mapOf(VitalRead.SPO2 to 97),
+            measureValueAtMs = mapOf(VitalRead.SPO2 to AppState.wallNow() - 60_000),
+        )
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        shot(a, "3c-watch-result-light")
+        AppState.data.value = beforeReading.copy(measureFailed = VitalRead.STRESS)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        shot(a, "3d-watch-no-answer-light")
+        AppState.data.value = beforeReading
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+
+        // The gear is the fourth tab now, not a pill in the Today header.
         findByTag(a.window.decorView, "tab-3")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(a, "4-settings-light")
