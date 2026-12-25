@@ -1,5 +1,8 @@
 package com.eyadmkv.watch6r
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** The last values worth showing. Times are wall clock; a value older than today is not today's. */
@@ -13,6 +16,17 @@ data class WidgetLines(val steps: String, val goal: String, val heart: String, v
 
 /** Pure text for the home screen widget, Western digits in both languages. */
 object WidgetText {
+    /**
+     * ISO day of a wall-clock timestamp. The snapshot's times come from [AppState.wallNow] (Support.kt),
+     * so they are already wall clock and must not be rebased against the uptime clock.
+     */
+    fun day(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().toString()
+
+    /** 24-hour wall clock of a timestamp, Western digits. */
+    fun clock(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(ms).atZone(zone).format(DateTimeFormatter.ofPattern("H:mm", Locale.US))
+
     fun lines(s: WidgetSnapshot, today: String, arabic: Boolean): WidgetLines {
         fun n(v: Int) = String.format(Locale.US, "%,d", v)
         val steps = s.steps?.takeIf { s.stepsDay == today }?.let { n(it) } ?: "--"
