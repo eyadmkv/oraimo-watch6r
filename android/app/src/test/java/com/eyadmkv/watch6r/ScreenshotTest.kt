@@ -171,5 +171,29 @@ class ScreenshotTest {
         cfg.fontScale = 1.0f
         res.updateConfiguration(cfg, res.displayMetrics)
         Config.setLanguage(ctx, Loc.EN)
+
+        // The disagreement cases: the stored choice has to beat the phone's own mode, which is the one
+        // thing a quick check on a phone that matches the setting cannot catch.
+        org.robolectric.RuntimeEnvironment.setQualifiers("+night")
+        Config.setAppearance(ctx, Appearance.LIGHT)
+        val lightOnDark = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(lightOnDark, "23-light-on-dark-phone")
+        org.robolectric.RuntimeEnvironment.setQualifiers("+notnight")
+        Config.setAppearance(ctx, Appearance.DARK)
+        val darkOnLight = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(darkOnLight, "24-dark-on-light-phone")
+
+        // Two accents on the same screen: buttons, the tab and the switch move, the steps green does not.
+        Config.setAppearance(ctx, Appearance.LIGHT)
+        Config.setAccent(ctx, "forest")
+        val forest = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(forest, "25-accent-forest")
+        Config.setAccent(ctx, "clay")
+        val clay = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shot(clay, "26-accent-clay")
     }
 }
