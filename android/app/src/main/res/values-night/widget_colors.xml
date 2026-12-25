@@ -1,0 +1,6 @@
+<resources>
+    <color name="widget_card">#1C1C1E</color>
+    <color name="widget_text">#F3F4F2</color>
+    <color name="widget_muted">#A5A9AE</color>
+    <color name="widget_heart">#FF6B5E</color>
+</resources>

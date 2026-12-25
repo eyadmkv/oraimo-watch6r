@@ -91,6 +91,7 @@ class WatchService : Service() {
             }
             scope.launch { commandLoop() }
             scope.launch { disconnectWatchdog() }
+            scope.launch { widgetLoop() }
         }
         return START_STICKY
     }
@@ -98,11 +99,23 @@ class WatchService : Service() {
     override fun onDestroy() {
         phone.release()
         scope.cancel()
+        HomeWidget.publish(this, AppState.data.value.copy(connected = false))
         wakeLock?.let { if (it.isHeld) it.release() }
         db.close()
         Status.set("stopped")
         AppState.reset()
         super.onDestroy()
+    }
+
+    /** Redraws the widget when the connection changes, and every 30 s otherwise. */
+    private suspend fun widgetLoop() {
+        var last: Boolean? = null
+        var waited = 0
+        while (true) {
+            val d = AppState.data.value
+            if (d.connected != last || waited >= 30) { HomeWidget.publish(this, d); last = d.connected; waited = 0 }
+            delay(2_000); waited += 2
+        }
     }
 
     @Suppress("DEPRECATION")
