@@ -53,7 +53,13 @@ object Loc {
      * language the app is showing. The band's names are the stored keys, so a stage read from the
      * database is still translatable; nothing that comes off the watch is ever displayed raw.
      */
-    fun sleepStage(name: String): String = if (name == "sober") t("Awake") else named(name)
+    fun sleepStage(name: String): String = when (name) {
+        "sober" -> t("Awake")
+        // Stage 2 of the band's 0-3 coding is deep sleep; the vendor app says deep, and the English
+        // label said "restful" for the same stage, so the label is now the true one in both languages.
+        "restful", "deep" -> t("Deep")
+        else -> named(name)
+    }
 
     fun workout(name: String): String = named(name)
 
@@ -131,6 +137,7 @@ object Loc {
         "%s: answered %s · last reading %s" to "%s: أجابت %s · آخر قراءة %s",
         // sleep stages and every workout type the band can send
         "Awake" to "مستيقظ",
+        "Deep" to "عميق",
         "light" to "خفيف",
         "restful" to "عميق",
         "rem" to "حركة العين",

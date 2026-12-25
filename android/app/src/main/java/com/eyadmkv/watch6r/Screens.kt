@@ -275,19 +275,20 @@ class WatchScreen(a: Activity, u: Ui, db: HistoryDb, private val onStartStop: ()
 
     /** One manual reading: a control, then the state while it runs, then the value it returned. */
     private fun readingRow(vital: VitalRead, d: WatchData): View {
-        val busy = d.measuring != null
-        val canTap = !busy && d.connected && !d.syncing
+        // Always tappable while the watch is connected: a reading that has a value can be taken
+        // again, so the row keeps its affordance instead of going dead once it has one.
+        val canTap = d.connected && !d.syncing
         val value = when {
             d.measuring == vital -> {
                 val s = ((AppState.wallNow() - d.measureStartedAtMs) / 1000).coerceAtLeast(0)
                 Loc.t("Measuring… %d s", s)
             }
-            d.measureFailed == vital -> Loc.t("No answer from the watch")
+            d.measureFailed == vital -> Loc.t("No answer from the watch") + " \u203A"
             !d.connected -> Loc.t("Connect first")
             d.measureValues[vital] != null -> {
                 val v = d.measureValues.getValue(vital)
                 (if (vital == VitalRead.SPO2) Loc.t("%d%%", v) else v.toString()) + " \u00B7 " +
-                    Fmt.since(d.measureValueAtMs[vital] ?: 0)
+                    Fmt.since(d.measureValueAtMs[vital] ?: 0) + " \u203A"
             }
             else -> Loc.t("Measure \u203A")
         }
