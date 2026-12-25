@@ -22,7 +22,7 @@ abstract class Screen(val act: Activity, val ui: Ui, val db: HistoryDb) {
     protected fun LinearLayout.add(v: View, top: Int = 12) = addView(v, ui.lp(top))
 }
 
-class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openSettings: () -> Unit, private val openHistory: (String) -> Unit) : Screen(a, u, db) {
+class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openHistory: (String) -> Unit) : Screen(a, u, db) {
     override val title = Loc.t("Today")
     private lateinit var ring: Ring; private lateinit var live: TextView; private lateinit var extra: TextView
     private lateinit var sync: TextView
@@ -44,8 +44,7 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openSettings: (
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         head.addView(headTitle, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(12) })
-        head.addView(ui.pill(Loc.t("\u2699 Settings")) { openSettings() }.apply { tag = "gear"; maxLines = 1 },
-            LinearLayout.LayoutParams(-2, -2))
+
         add(head, 0)
         add(ui.text(LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Fmt.dateLocale())), 14f, Colors.MUTED), 0)
         sync = ui.text("", 13f, Colors.MUTED); add(sync, 2)
@@ -286,17 +285,13 @@ class ButtonsScreen(a: Activity, u: Ui, db: HistoryDb, private val back: () -> U
     override fun render(d: WatchData) {}
 }
 
-class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestart: () -> Unit, private val back: () -> Unit) : Screen(a, u, db) {
+class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestart: () -> Unit) : Screen(a, u, db) {
     override val title = Loc.t("Settings")
     private lateinit var logView: TextView
     private lateinit var diagView: TextView
     private val intervals = intArrayOf(1, 3, 5, 10, 30)
     override fun build(): View = column().apply {
-        add(ui.text(Loc.t("\u2039 Today"), 15f, Colors.TEXT2).apply {
-            tag = "back"; isClickable = true; isFocusable = true
-            minimumHeight = ui.dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
-            setOnClickListener { back() }
-        }, 0)
+        // Settings is one of the four screens now, so it has no back row: the bar is how you leave.
         add(ui.text(Loc.t("Settings"), 34f, bold = true))
 
         // Appearance, accent, language and units: the settings work rebuilt on his screen shape.

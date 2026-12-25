@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var db: HistoryDb
     private lateinit var screens: List<Screen>
     private val views = ArrayList<View>()
-    private val tabs = ArrayList<TextView>()
+    private lateinit var bar: NavBar
     private lateinit var content: FrameLayout
     private var current = 0
     private var uiJob: Job? = null
@@ -42,13 +42,13 @@ class MainActivity : ComponentActivity() {
         ui = Ui(this)
         db = HistoryDb(this)
         screens = listOf(
-            TodayScreen(this, ui, db, { select(3) }) { openHistory(it) },
+            TodayScreen(this, ui, db) { openHistory(it) },
             HistoryScreen(this, ui, db),
             WatchScreen(this, ui, db, { startOrStop() }) { select(4) },
             SettingsScreen(this, ui, db, {
                 if (Config.wantRunning(this)) launchService(restart = true)
                 reTheme()
-            }) { select(0) },
+            }),
             ButtonsScreen(this, ui, db) { select(2) },
         )
         val pad = ui.dp(16)
@@ -67,14 +67,10 @@ class MainActivity : ComponentActivity() {
             views += v; content.addView(v)
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        val bar = LinearLayout(this).apply { setBackgroundColor(Colors.CARD) }
-        screens.take(3).forEachIndexed { i, s ->
-            val t = TextView(this).apply {
-                tag = "tab-$i"
-                text = Loc.t(s.title); textSize = 13f; gravity = Gravity.CENTER
-                setPadding(0, ui.dp(14), 0, ui.dp(14)); setOnClickListener { select(i) }
-            }
-            tabs += t; bar.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        // Four screens as icons; the words live in each icon's content description.
+        bar = NavBar(this, ui).apply {
+            titles(screens.take(4).map { Loc.t(it.title) })
+            onPick = { select(it) }
         }
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
         root.layoutDirection = if (Loc.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -112,12 +108,8 @@ class MainActivity : ComponentActivity() {
         val inView = views[i]
         val outView = views.getOrNull(from)?.takeIf { it !== inView && it.visibility == View.VISIBLE }
         current = i
-        tabs.forEachIndexed { k, t ->
-            t.text = (if (k == i) "\u25CF " else "") + screens[k].title
-            // The active tab is the accent, never the steps green: green is a meaning, a tab is not.
-            t.setTextColor(if (k == i) Colors.ACCENT else Colors.MUTED)
-            t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-        }
+        // The active icon takes the accent, never the steps green: green is a meaning, a tab is not.
+        bar.setSelected(i, animate)
         screens[i].render(AppState.data.value)
         // The outgoing view stays alive for the length of the move, so the two can overlap.
         if (outView == null || !animate || animatorOff()) { showOnly(i); return }
