@@ -6,6 +6,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 class ProtocolTest {
     private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
@@ -196,5 +200,57 @@ class AlertsAndChartTest {
     @Test fun formatting() {
         assertEquals("12 s ago", Fmt.age(12)); assertEquals("5 min ago", Fmt.age(300)); assertEquals("2 h ago", Fmt.age(7300))
         assertEquals("4.8 km", Fmt.km(4800)); assertEquals("6,603", Fmt.steps(6603)); assertEquals("eyadmkv.vercel.app", Fmt.host("https://eyadmkv.vercel.app/api/watch"))
+    }
+}
+
+/**
+ * The clock write. The band keeps local time in a GMT+8 frame, so these vectors pin both the byte order and
+ * the eight-hour shift; change either and a band that was off for a week comes back on the wrong date.
+ */
+class ClockSyncTest {
+    private fun hexOf(b: ByteArray) = b.joinToString("") { "%02X".format(it) }
+    private val cairo: ZoneId = ZoneId.of("Africa/Cairo")
+
+    /** Local wall clock in Cairo, the zone the vector was captured in. */
+    private fun cairoAt(hour: Int, minute: Int): Instant =
+        LocalDateTime.of(2026, 12, 25, hour, minute).atZone(cairo).toInstant()
+
+    @Test fun payloadMatchesTheWorkedVector() {
+        // Cairo 2026-12-25 21:30 local -> 6B 2E 6F D8 08 (Gadgetbridge / blerivo layout)
+        assertEquals("6B2E6FD808", hexOf(Protocol.syncTimePayload(Protocol.wallClockSeconds(cairoAt(21, 30), cairo))))
+    }
+
+    @Test fun packetFraming() {
+        // FE EA 20 0A 31 <seconds, big-endian> 08 - header and command byte as the watch expects them
+        assertEquals("FEEA200A316B2E6FD808", hexOf(Protocol.syncTimePacket(cairoAt(21, 30), cairo)))
+    }
+
+    @Test fun secondsAreTheWallClockInTheBandsGmt8Frame() {
+        // 21:30 on the band's screen means 21:30 read as GMT+8, which is 13:30 UTC, i.e. eight hours behind the
+        // same wall clock read as UTC. Reading the payload back as GMT+8 must return the wall clock we sent.
+        val payload = Protocol.syncTimePayload(Protocol.wallClockSeconds(cairoAt(21, 30), cairo))
+        val sent = ((payload[0].toLong() and 0xFF) shl 24) or ((payload[1].toLong() and 0xFF) shl 16) or
+            ((payload[2].toLong() and 0xFF) shl 8) or (payload[3].toLong() and 0xFF)
+        assertEquals(LocalDateTime.of(2026, 12, 25, 21, 30), Instant.ofEpochSecond(sent).atZone(ZoneOffset.ofHours(8)).toLocalDateTime())
+        assertEquals(8, payload[4].toInt())
+        assertEquals(Protocol.wallClockSeconds(cairoAt(21, 30), cairo) - 8 * 3600L, sent)
+    }
+
+    @Test fun wallClockIsZoneIndependentOfTheBandsFrame() {
+        // Same instant, two phones in different zones: the payload must follow the wall clock, not the instant.
+        val instant = cairoAt(21, 30)
+        val payload = Protocol.syncTimePayload(Protocol.wallClockSeconds(instant, ZoneId.of("Asia/Kolkata")))
+        val sent = ((payload[0].toLong() and 0xFF) shl 24) or ((payload[1].toLong() and 0xFF) shl 16) or
+            ((payload[2].toLong() and 0xFF) shl 8) or (payload[3].toLong() and 0xFF)
+        assertEquals(LocalDateTime.of(2026, 12, 26, 1, 0), Instant.ofEpochSecond(sent).atZone(ZoneOffset.ofHours(8)).toLocalDateTime())
+    }
+
+    @Test fun rejectsAWallClockBeforeTheBandsEpoch() {
+        try {
+            Protocol.syncTimePayload(3_600)
+            throw AssertionError("a wall clock before 1970-01-01 08:00 must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            // the band's seconds are unsigned
+        }
     }
 }

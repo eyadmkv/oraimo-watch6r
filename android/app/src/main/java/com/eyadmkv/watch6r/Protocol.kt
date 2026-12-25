@@ -1,5 +1,8 @@
 package com.eyadmkv.watch6r
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 /** MOYOUNG-V2 constants, packet framing and message building. Port of src/oraimo_watch6r/protocol.py. */
@@ -20,6 +23,10 @@ object Protocol {
     const val MANUFACTURER_NAME = "MOYOUNG-V2"
     const val HR_TRIGGER_COMMAND = 109
     const val MESSAGE_COMMAND = 0x41
+    const val SYNC_TIME_COMMAND = 0x31
+    /** The band keeps local time in a GMT+8 frame; see syncTimePayload. */
+    const val WATCH_ZONE_SECONDS = 8 * 3600L
+    const val WATCH_ZONE_MARKER = 0x08
     const val MAX_MESSAGE_BYTES = 120
     const val HR_MIN_BPM = 30
     const val HR_MAX_BPM = 240
@@ -37,6 +44,35 @@ object Protocol {
             0xFE.toByte(), 0xEA.toByte(), high.toByte(), (total and 0xFF).toByte(), command.toByte(),
         ) + payload
     }
+
+    /**
+     * The band's own clock, counted as seconds of the local wall clock "as if it were UTC". 21:30 in Cairo on
+     * 2026-12-25 is 1,798,205,400 here whether Cairo is on UTC+2 or UTC+3, which is the whole point: the band
+     * has no time zone of its own and is told what its screen should read.
+     */
+    fun wallClockSeconds(instant: Instant, zone: ZoneId): Long =
+        instant.atZone(zone).toLocalDateTime().toInstant(ZoneOffset.UTC).epochSecond
+
+    /**
+     * Payload for [SYNC_TIME_COMMAND]: the wall clock moved into the band's GMT+8 frame, four bytes big-endian,
+     * plus the 0x08 zone marker the vendor app always sends. This is what makes a band that has been off for
+     * days come back on the right date, because every record it stores is stamped in the same frame.
+     */
+    fun syncTimePayload(wallClockSecond: Long): ByteArray {
+        val watchSeconds = wallClockSecond - WATCH_ZONE_SECONDS
+        require(watchSeconds in 0..0xFFFF_FFFFL) { "wall clock out of range for the band's epoch: $wallClockSecond" }
+        return byteArrayOf(
+            (watchSeconds ushr 24).toByte(),
+            (watchSeconds ushr 16).toByte(),
+            (watchSeconds ushr 8).toByte(),
+            watchSeconds.toByte(),
+            WATCH_ZONE_MARKER.toByte(),
+        )
+    }
+
+    /** Fire-and-forget clock packet. The band does not answer 0x31. */
+    fun syncTimePacket(instant: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): ByteArray =
+        buildPacket(SYNC_TIME_COMMAND, syncTimePayload(wallClockSeconds(instant, zone)))
 
     /** Total packet length from the 4 header bytes, or -1 when this is not a packet start. */
     fun packetLength(b: ByteArray, from: Int = 0, size: Int = b.size - from): Int {
@@ -126,7 +162,9 @@ object Protocol {
 
     // -- unsolicited watch events on FEE3 (bridge/windows_media.py decode_media_event) -----------
 
-    enum class WatchEvent { REMOTE_CAMERA, FIND_PHONE, STOP_FIND_PHONE, PREVIOUS_TRACK, NEXT_TRACK, VOLUME_UP, VOLUME_DOWN, PLAY_PAUSE }
+    enum class WatchEvent {
+        REMOTE_CAMERA, FIND_PHONE, STOP_FIND_PHONE, PREVIOUS_TRACK, NEXT_TRACK, VOLUME_UP, VOLUME_DOWN, PLAY_PAUSE,
+    }
 
     fun decodeWatchEvent(p: ByteArray): WatchEvent? {
         if (p.size == 5 && p[0] == 0xFE.toByte() && p[1] == 0xEA.toByte() && p[3] == 0x05.toByte() && p[4] == 0x66.toByte()) {
