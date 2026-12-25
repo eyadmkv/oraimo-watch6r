@@ -8,23 +8,96 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.widget.TextView
 
-/** One row per watch control; tap to choose what it does on the phone. */
+private fun tr(en: String, ar: String) = if (Loc.rtl) ar else en
+
+/** One row per watch control, then the taught ones; tap to choose what it does on the phone. */
 fun buttonsCard(act: Activity, ui: Ui): View {
-    val rows = Protocol.WatchEvent.values().map { event ->
-        val row = ui.kv(Loc.t(ButtonMap.label(event)), describe(act, Config.mapping(act, event)))
-        row.minimumHeight = ui.dp(48); row.gravity = Gravity.CENTER_VERTICAL
-        row.setOnClickListener {
-            chooseAction(act, event) { m ->
-                Config.setMapping(act, event, m)
-                (row.getChildAt(1) as TextView).text = describe(act, m)
-                askPermission(act, m.action)
+    val card = ui.card()
+    fun rebuild() {
+        card.removeAllViews()
+        fun row(label: String, value: String, onClick: () -> Unit) = card.addView(ui.kv(label, value).apply {
+            minimumHeight = ui.dp(48); gravity = Gravity.CENTER_VERTICAL; setOnClickListener { onClick() }
+        }, ui.lp())
+        card.addView(ui.caps(tr("Watch buttons", "أزرار الساعة")), ui.lp())
+        Protocol.WatchEvent.values().forEach { event ->
+            row(Loc.t(ButtonMap.label(event)), describe(act, Config.mapping(act, event))) {
+                chooseAction(act, ButtonMap.label(event)) { m -> Config.setMapping(act, event, m); rebuild(); askPermission(act, m.action) }
             }
         }
-        row
+        Config.taught(act).forEach { t ->
+            row(t.name, describe(act, t.mapping)) {
+                AlertDialog.Builder(act).setTitle(t.name)
+                    .setItems(arrayOf(tr("Change action", "غيّر الإجراء"), tr("Remove", "احذف"))) { _, i ->
+                        if (i == 0) chooseAction(act, t.name) { m ->
+                            Config.setTaught(act, Config.taught(act).map { if (it.hex == t.hex) it.copy(mapping = m) else it })
+                            rebuild(); askPermission(act, m.action)
+                        } else { Config.setTaught(act, Config.taught(act).filter { it.hex != t.hex }); rebuild() }
+                    }.show()
+            }
+        }
+        row(tr("Teach a button", "علّم زرًا جديدًا"), "+") { teach(act) { rebuild() } }
     }
-    return ui.card(ui.caps(Loc.t("Watch buttons")), *rows.toTypedArray<View>())
+    rebuild()
+    return card
+}
+
+private fun teach(act: Activity, saved: () -> Unit) {
+    if (!AppState.data.value.connected) {
+        AlertDialog.Builder(act).setMessage(tr("Connect the watch first.", "وصّل الساعة أولًا.")).setPositiveButton("OK", null).show()
+        return
+    }
+    val main = android.os.Handler(android.os.Looper.getMainLooper())
+    val dialog = AlertDialog.Builder(act).setTitle(tr("Teach a button", "علّم زرًا جديدًا"))
+        .setMessage(tr("Don't touch the watch for 5 seconds...", "لا تلمس الساعة لمدة 5 ثوانٍ..."))
+        .setNegativeButton(tr("Cancel", "إلغاء"), null).create()
+    val ready = Runnable {
+        dialog.setMessage(tr("Now press the control twice. If nothing happens, the watch may not send it.",
+            "الآن اضغط الزر مرتين. إن لم يحدث شيء فقد لا ترسله الساعة."))
+    }
+    // Nothing arrived: say so and disarm, rather than sit armed for the rest of the session.
+    val giveUp = Runnable {
+        if (Teach.isArmed()) {
+            Teach.stop()
+            if (dialog.isShowing) {
+                dialog.dismiss()
+                AlertDialog.Builder(act).setMessage(tr("Now press the control twice. If nothing happens, the watch may not send it.",
+                    "الآن اضغط الزر مرتين. إن لم يحدث شيء فقد لا ترسله الساعة.")).setPositiveButton("OK", null).show()
+            }
+        }
+    }
+    dialog.setOnDismissListener {
+        main.removeCallbacks(ready); main.removeCallbacks(giveUp); Teach.stop()
+    }
+    dialog.show()
+    Teach.start(android.os.SystemClock.elapsedRealtime(), onFound = { hex ->
+        main.post { if (dialog.isShowing) { dialog.dismiss(); nameIt(act, hex, saved) } }
+    }, onCancelled = {
+        // The service saw the link drop: close the dialog instead of leaving it waiting forever.
+        main.post {
+            main.removeCallbacks(giveUp)
+            if (dialog.isShowing) {
+                dialog.dismiss()
+                AlertDialog.Builder(act).setMessage(tr("Connect the watch first.", "وصّل الساعة أولًا."))
+                    .setPositiveButton("OK", null).show()
+            }
+        }
+    })
+    main.postDelayed(ready, 5_000)
+    main.postDelayed(giveUp, 60_000)
+}
+
+private fun nameIt(act: Activity, hex: String, saved: () -> Unit) {
+    val field = android.widget.EditText(act).apply { hint = tr("Name, e.g. Side button", "الاسم، مثل: الزر الجانبي") }
+    AlertDialog.Builder(act).setTitle(tr("Got it. Name this button", "تم. سمِّ هذا الزر")).setView(field)
+        .setPositiveButton(tr("Next", "التالي")) { _, _ ->
+            val name = field.text.toString().trim().ifEmpty { tr("My button", "زري") }
+            chooseAction(act, name) { m ->
+                Config.setTaught(act, Config.taught(act).filter { it.hex != hex } + Taught(hex, name, m))
+                saved(); askPermission(act, m.action)
+            }
+        }
+        .setNegativeButton(tr("Cancel", "إلغاء"), null).show()
 }
 
 private fun describe(act: Activity, m: Mapping): String = when (m.action) {
@@ -32,13 +105,13 @@ private fun describe(act: Activity, m: Mapping): String = when (m.action) {
         act.packageManager.getApplicationLabel(act.packageManager.getApplicationInfo(m.arg, 0)).toString()
     }.getOrDefault(m.arg)
     PhoneAction.WEB_LINK -> "Call " + Fmt.host(m.arg)
-    else -> Loc.t(m.action.label)
+    else -> m.action.label
 }
 
-private fun chooseAction(act: Activity, event: Protocol.WatchEvent, done: (Mapping) -> Unit) {
+private fun chooseAction(act: Activity, title: String, done: (Mapping) -> Unit) {
     val actions = PhoneAction.values()
-    AlertDialog.Builder(act).setTitle(ButtonMap.label(event))
-        .setItems(actions.map { Loc.t(it.label) }.toTypedArray()) { _, i ->
+    AlertDialog.Builder(act).setTitle(title)
+        .setItems(actions.map { it.label }.toTypedArray()) { _, i ->
             when (actions[i]) {
                 PhoneAction.OPEN_APP -> chooseApp(act, done)
                 PhoneAction.WEB_LINK -> typeLink(act, done)
@@ -52,20 +125,20 @@ private fun chooseApp(act: Activity, done: (Mapping) -> Unit) {
     val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
         .distinctBy { it.second }.sortedBy { it.first.lowercase() }
-    AlertDialog.Builder(act).setTitle(Loc.t("Open which app?"))
+    AlertDialog.Builder(act).setTitle("Open which app?")
         .setItems(apps.map { it.first }.toTypedArray()) { _, i -> done(Mapping(PhoneAction.OPEN_APP, apps[i].second)) }
         .show()
 }
 
 private fun typeLink(act: Activity, done: (Mapping) -> Unit) {
     val field = android.widget.EditText(act).apply { hint = "https://"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
-    AlertDialog.Builder(act).setTitle(Loc.t("Web link to call")).setView(field)
-        .setPositiveButton(Loc.t("Save")) { _, _ ->
+    AlertDialog.Builder(act).setTitle("Web link to call").setView(field)
+        .setPositiveButton("Save") { _, _ ->
             val url = field.text.toString().trim()
             if (ButtonMap.isValidLink(url)) done(Mapping(PhoneAction.WEB_LINK, url))
-            else android.widget.Toast.makeText(act, Loc.t("Not saved. The link must start with https://"), android.widget.Toast.LENGTH_LONG).show()
+            else android.widget.Toast.makeText(act, "Not saved. The link must start with https://", android.widget.Toast.LENGTH_LONG).show()
         }
-        .setNegativeButton(Loc.t("Cancel"), null).show()
+        .setNegativeButton("Cancel", null).show()
 }
 
 private fun askPermission(act: Activity, action: PhoneAction) {
@@ -78,6 +151,6 @@ private fun askPermission(act: Activity, action: PhoneAction) {
         else -> return
     }
     AlertDialog.Builder(act).setMessage(message)
-        .setPositiveButton(Loc.t("Open settings")) { _, _ -> act.startActivity(intent) }
-        .setNegativeButton(Loc.t("Not now"), null).show()
+        .setPositiveButton("Open settings") { _, _ -> act.startActivity(intent) }
+        .setNegativeButton("Not now", null).show()
 }

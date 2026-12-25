@@ -58,6 +58,9 @@ object Config {
     fun accent(c: Context) = p(c).getString("accent", Accents.default.key) ?: Accents.default.key
     fun setAccent(c: Context, v: String) = p(c).edit().putString("accent", v).apply()
 
+    fun taught(c: Context): List<Taught> = Taught.decode(p(c).getString("taught", "") ?: "")
+    fun setTaught(c: Context, v: List<Taught>) = p(c).edit().putString("taught", Taught.encode(v)).apply()
+
     fun language(c: Context) = p(c).getString("language", Loc.EN) ?: Loc.EN
     fun setLanguage(c: Context, v: String) = p(c).edit().putString("language", v).apply()
 

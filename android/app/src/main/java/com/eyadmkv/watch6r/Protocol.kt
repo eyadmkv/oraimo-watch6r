@@ -121,6 +121,14 @@ object Protocol {
         return buildPacket(MESSAGE_COMMAND, byteArrayOf(icon.toByte()) + bytes)
     }
 
+    /**
+     * Commands the app sends as queries. Anything the watch sends back for one of these is data - a battery
+     * percentage, a step count, a settings block - never a control, so a taught frame must not be one.
+     */
+    val DATA_COMMANDS: Set<Int> = setOf(
+        33, 36, 38, 39, 40, 41, 42, 43, 45, 46, 50, 51, 53, 55, 57, 89, 109, 129, 130, 131, 136, 164,
+    )
+
     /** True for the commands the watch answers on FEE3 and whose reply must match the request's first byte. */
     fun replyMustMatchFirstByte(command: Int) = command == 51 || command == 53 || command == 89
 
