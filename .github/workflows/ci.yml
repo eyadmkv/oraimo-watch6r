@@ -52,18 +52,35 @@ jobs:
 
       # Robolectric fetches its android-all jar (~100 MB) from Maven Central the
       # first time a test runs, and that download is the flakiest step in this
-      # job. Cache it, keyed on the Robolectric version pinned in
-      # android/app/build.gradle.kts, so a cache hit never touches the network.
-      # The retry step below stays as the fallback for a cache miss.
+      # job: a red build on a network hiccup teaches everyone to ignore red.
+      # Cache it, keyed on the Robolectric version pinned in
+      # android/app/build.gradle.kts, and warm it in a step that may retry
+      # slowly, so the real test run finds the jar locally and never touches the
+      # network. A cache hit skips the warming entirely.
       - name: Cache Robolectric android-all
+        id: robolectric-cache
         uses: actions/cache@v4
         with:
           path: |
             ~/.m2/repository/org/robolectric
             ~/.gradle/caches/robolectric
-          key: robolectric-android-all-${{ runner.os }}-4.14.1
+          key: robolectric-android-all-${{ runner.os }}-4.14.1-v2
           restore-keys: |
-            robolectric-android-all-${{ runner.os }}-
+            robolectric-android-all-${{ runner.os }}-4.14.1
+
+      - name: Warm the Robolectric jar (retries, network allowed)
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew :app:testDebugUnitTest --tests 'com.eyadmkv.watch6r.ThemeTest' --stacktrace; then
+              echo "android-all is warm (attempt $attempt)"
+              exit 0
+            fi
+            echo "attempt $attempt failed; waiting 20s before the next"
+            sleep 20
+          done
+          echo "could not fetch the Robolectric jar after 5 attempts" >&2
+          exit 1
 
       - name: Build and test
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
