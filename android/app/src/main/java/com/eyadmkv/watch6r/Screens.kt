@@ -28,6 +28,9 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openSettings: (
     private lateinit var sync: TextView
     private lateinit var hr: TextView; private lateinit var range: TextView; private lateinit var spark: Sparkline
     private lateinit var sleepCard: View; private lateinit var sleepTotal: TextView; private lateinit var sleepStages: TextView
+    private lateinit var spo2Card: View; private lateinit var spo2Value: TextView; private lateinit var spo2Sub: TextView
+    private lateinit var stressCard: View; private lateinit var stressValue: TextView; private lateinit var stressSub: TextView
+    private lateinit var workoutCard: View; private lateinit var workoutValue: TextView; private lateinit var workoutSub: TextView
     private var lastRead = Long.MIN_VALUE / 2
 
     private fun label(s: String, color: Int) = ui.text("$s  \u203A", 15f, color, true)
@@ -65,6 +68,26 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openSettings: (
         sleepCard.setOnClickListener { openHistory("sleep") }
         sleepCard.visibility = View.GONE
         add(sleepCard)
+
+        // Step 7 cards. Each is built once and hidden; render() shows it only when the band has sent
+        // a real value, so a watch that answers none of these leaves Today exactly as it was.
+        spo2Value = ui.text("", 34f, bold = true).apply { textDirection = View.TEXT_DIRECTION_LOCALE }
+        spo2Sub = ui.text("", 14f, Colors.MUTED)
+        spo2Card = ui.card(ui.text(Loc.t("Blood oxygen"), 13f, Colors.OXYGEN, true), spo2Value, spo2Sub)
+        spo2Card.visibility = View.GONE
+        add(spo2Card)
+
+        stressValue = ui.text("", 34f, bold = true).apply { textDirection = View.TEXT_DIRECTION_LOCALE }
+        stressSub = ui.text("", 14f, Colors.MUTED)
+        stressCard = ui.card(ui.text(Loc.t("Stress"), 13f, Colors.STRESS, true), stressValue, stressSub)
+        stressCard.visibility = View.GONE
+        add(stressCard)
+
+        workoutValue = ui.text("", 34f, bold = true).apply { textDirection = View.TEXT_DIRECTION_LOCALE }
+        workoutSub = ui.text("", 14f, Colors.MUTED)
+        workoutCard = ui.card(ui.text(Loc.t("Workouts"), 13f, Colors.GREEN, true), workoutValue, workoutSub)
+        workoutCard.visibility = View.GONE
+        add(workoutCard)
     }
 
     private fun hm(min: Int) = Loc.t("%d h %d m", min / 60, min % 60)
@@ -103,6 +126,47 @@ class TodayScreen(a: Activity, u: Ui, db: HistoryDb, private val openSettings: (
         sleepTotal.text = hm(spans.filter { it.first != "sober" }.sumOf { it.second })
         sleepStages.text = spans.groupBy { it.first }.entries.joinToString("\n") { (name, v) ->
             "${if (name == "sober") "awake" else name}: ${hm(v.sumOf { it.second })}"
+        }
+
+        // Step 7: only what the band actually sent. No card, no placeholder, no "no data" row.
+        val midnight = LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        val oxygen = db.spo2Since(midnight)
+        spo2Card.visibility = if (oxygen.isEmpty()) View.GONE else View.VISIBLE
+        if (oxygen.isNotEmpty()) {
+            val last = oxygen.last()
+            spo2Value.text = Loc.t("%d%%", last.percent)
+            spo2Sub.text = Loc.t("Lowest %d%% today", oxygen.minOf { it.percent }) + " \u00B7 " +
+                Loc.t("measured %s", Fmt.since(last.atMs))
+        }
+
+        val strain = db.stressSince(midnight)
+        stressCard.visibility = if (strain.isEmpty()) View.GONE else View.VISIBLE
+        if (strain.isNotEmpty()) {
+            val last = strain.last()
+            stressValue.text = last.score.toString()
+            stressSub.text = stressWord(last.score) + " \u00B7 " + Loc.t("measured %s", Fmt.since(last.atMs))
+        }
+
+        val workouts = db.workouts(20)
+        val todays = workouts.filter { Decoders.watchLocal(it.startEpoch).toLocalDate() == LocalDate.now() }
+        val pick = todays.firstOrNull() ?: workouts.firstOrNull()
+        workoutCard.visibility = if (pick == null) View.GONE else View.VISIBLE
+        if (pick != null) {
+            workoutValue.text = when {
+                todays.size == 1 -> Loc.t("1 workout")
+                todays.isNotEmpty() -> Loc.t("%d workouts", todays.size)
+                else -> pick.name
+            }
+            val at = Decoders.watchLocal(pick.startEpoch)
+            val bits = ArrayList<String>()
+            if (todays.isNotEmpty()) bits += pick.name
+            val seconds = (pick.endEpoch - pick.startEpoch).takeIf { it > 0 } ?: pick.validSeconds.toLong()
+            if (seconds > 0) bits += Loc.t("%d min", (seconds / 60).toInt())
+            if (pick.distanceM > 0) bits += Fmt.km(pick.distanceM.toInt())
+            bits += Fmt.hm(at.hour, at.minute) + if (at.toLocalDate() == LocalDate.now()) ""
+                else " " + at.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Fmt.dateLocale()))
+            workoutSub.text = bits.joinToString(" \u00B7 ")
         }
     }
 }
@@ -225,6 +289,7 @@ class ButtonsScreen(a: Activity, u: Ui, db: HistoryDb, private val back: () -> U
 class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestart: () -> Unit, private val back: () -> Unit) : Screen(a, u, db) {
     override val title = Loc.t("Settings")
     private lateinit var logView: TextView
+    private lateinit var diagView: TextView
     private val intervals = intArrayOf(1, 3, 5, 10, 30)
     override fun build(): View = column().apply {
         add(ui.text(Loc.t("\u2039 Today"), 15f, Colors.TEXT2).apply {
@@ -304,7 +369,8 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
         logView = ui.text("", 11f, Colors.MUTED).apply { typeface = android.graphics.Typeface.MONOSPACE }
         add(ui.card(ui.caps(Loc.t("Data")), ui.text("History stays on this phone only. Only live heart rate and steps are published.", 12f, Colors.MUTED),
             ui.row(ui.pill(Loc.t("Copy output")) { copyOutput() }, ui.pill(Loc.t("Clear history"), Colors.DANGER, Colors.DANGER_TEXT) { db.clearAll(); Status.log("history cleared") })))
-        add(ui.card(ui.caps(Loc.t("Diagnostics")), logView))
+        diagView = ui.text("", 13f, Colors.TEXT2)
+        add(ui.card(ui.caps(Loc.t("Diagnostics")), diagView, logView))
         val version = runCatching { act.packageManager.getPackageInfo(act.packageName, 0).versionName }.getOrNull() ?: ""
         add(ui.text(Loc.t("Watch %s", version), 12f, Colors.MUTED).apply {
             setPadding(0, ui.dp(16), 0, ui.dp(8))
@@ -343,5 +409,19 @@ class SettingsScreen(a: Activity, u: Ui, db: HistoryDb, private val onSaveRestar
         android.widget.Toast.makeText(act, Loc.t("Copied"), android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    override fun render(d: WatchData) { logView.text = Status.lines.value.takeLast(25).joinToString("\n") }
+    override fun render(d: WatchData) {
+        diagView.text = vitalsReport()
+        logView.text = Status.lines.value.takeLast(25).joinToString("\n")
+    }
+
+    /**
+     * One line per step-7 read, where a person can find it: has the band ever answered this, and how
+     * many times has it been asked. This is the line that turns "the app is missing features" into
+     * "your watch does not send this".
+     */
+    private fun vitalsReport(): String = VitalRead.values().joinToString("\n") { v ->
+        val s = Config.ask(act, v)
+        if (s.everAnswered) Loc.t("%s: answered %s \u00B7 last reading %s", v.label(), Loc.times(s.answers), Fmt.since(s.lastAnswerMs))
+        else Loc.t("%s: never answered \u00B7 asked %s", v.label(), Loc.times(s.askedCount))
+    }
 }

@@ -24,6 +24,24 @@ object Protocol {
     const val HR_TRIGGER_COMMAND = 109
     const val MESSAGE_COMMAND = 0x41
     const val SYNC_TIME_COMMAND = 0x31
+
+    // -- step 7 reads, from the public Moyoung reference (Gadgetbridge's protocol page and the
+    //    blerivo-core Moyoung implementation, which carries the documented frames in its tests) --
+
+    /** 0xAB asks for stored measurements; the first payload byte picks the kind. 0x02 is SpO2. */
+    const val SPO2_RECORDS_COMMAND = 0xAB
+    const val SPO2_RECORDS_KIND = 0x02
+
+    /** 0x6B is the SpO2 measurement: 0x00 starts the sensor and its result arrives as a 0x6B notify. */
+    const val SPO2_MEASURE_COMMAND = 0x6B
+
+    /** 0xB9 is the extended command; stress lives in reply group 0x11 (request group 0x01 + 0x10). */
+    const val STRESS_COMMAND = 0xB9
+    const val STRESS_REPLY_GROUP = 0x11
+    const val STRESS_RECORDS_SUBCOMMAND = 0x02
+    const val STRESS_DAY_SUBCOMMAND = 0x03
+    const val STRESS_SUPPORT_SUBCOMMAND = 0x04
+    const val STRESS_MEASURE_SUBCOMMAND = 0x00
     /** The band keeps local time in a GMT+8 frame; see syncTimePayload. */
     const val WATCH_ZONE_SECONDS = 8 * 3600L
     const val WATCH_ZONE_MARKER = 0x08
@@ -121,6 +139,7 @@ object Protocol {
         return buildPacket(MESSAGE_COMMAND, byteArrayOf(icon.toByte()) + bytes)
     }
 
+
     /**
      * Commands the app sends as queries. Anything the watch sends back for one of these is data - a battery
      * percentage, a step count, a settings block - never a control, so a taught frame must not be one.
@@ -129,8 +148,29 @@ object Protocol {
         33, 36, 38, 39, 40, 41, 42, 43, 45, 46, 50, 51, 53, 55, 57, 89, 109, 129, 130, 131, 136, 164,
     )
 
-    /** True for the commands the watch answers on FEE3 and whose reply must match the request's first byte. */
-    fun replyMustMatchFirstByte(command: Int) = command == 51 || command == 53 || command == 89
+    // -- step 7 request payloads ------------------------------------------------------------------
+
+    /** 0xAB 02: the stored SpO2 records. Read-only: nothing is started, nothing is written to the band. */
+    fun spo2RecordsRequest(): ByteArray = byteArrayOf(SPO2_RECORDS_KIND.toByte())
+
+    /** 0xB9 11 02: the stored stress records. */
+    fun stressRecordsRequest(): ByteArray =
+        byteArrayOf(STRESS_REPLY_GROUP.toByte(), STRESS_RECORDS_SUBCOMMAND.toByte())
+
+    /** 0xB9 11 03 <day>: today's (0) or yesterday's (1) scheduled stress, one value per 30 minutes. */
+    fun stressDayRequest(daysAgo: Int): ByteArray {
+        require(daysAgo in 0..1) { "stress day must be 0 (today) or 1 (yesterday)" }
+        return byteArrayOf(STRESS_REPLY_GROUP.toByte(), STRESS_DAY_SUBCOMMAND.toByte(), daysAgo.toByte())
+    }
+
+    /**
+     * True for the commands the watch answers on FEE3 and whose reply must match the request's first byte.
+     * The two step-7 reads are here too: 0xAB echoes the kind byte (0x02 for blood oxygen) and 0xB9
+     * echoes its reply group (0x11 for stress), so a stray measurement cannot answer a records query.
+     */
+    fun replyMustMatchFirstByte(command: Int) =
+        command == 51 || command == 53 || command == 89 ||
+            command == SPO2_RECORDS_COMMAND || command == STRESS_COMMAND
 
     // -- little decoders for the notification characteristics -----------------------------------
 

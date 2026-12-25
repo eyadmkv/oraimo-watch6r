@@ -141,8 +141,96 @@ object Decoders {
     }
 
     /** Wall-clock time the way the Python decoder shows it (static UTC+8). Provisional. */
-    fun workoutLocal(epoch: Long): LocalDateTime =
+    fun watchLocal(epoch: Long): LocalDateTime =
         LocalDateTime.ofInstant(Instant.ofEpochSecond(epoch), ZoneOffset.ofHours(WATCH_UTC_OFFSET_HOURS))
+
+    /** Kept for the workout screen's name; the same conversion the band's stored records need. */
+    fun workoutLocal(epoch: Long): LocalDateTime = watchLocal(epoch)
+
+    /** A band timestamp as a real phone epoch in milliseconds, so the database and the screens agree. */
+    fun watchEpochToLocalMs(epoch: Long): Long =
+        watchLocal(epoch).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    // -- step 7 reads: blood oxygen and stress ---------------------------------------------------
+
+    private const val SPO2_RECORD_BYTES = 5
+    private const val STRESS_RECORD_BYTES = 5
+    private const val STRESS_HEADER_BYTES = 3
+
+    /**
+     * 0xAB reply for SpO2: [kind, a byte the vendor SDK does not read, (percent, u32 LE watch seconds)...].
+     * A percent of 0 is the band saying it has no reading, so it is dropped rather than drawn as 0%.
+     */
+    fun spo2Records(p: ByteArray): List<Spo2Reading> {
+        need(p, 2, "blood oxygen")
+        if (u8(p, 0) != Protocol.SPO2_RECORDS_KIND) {
+            throw ProtocolException("not a blood-oxygen reply: kind ${u8(p, 0)}")
+        }
+        val body = p.copyOfRange(2, p.size)
+        if (body.size % SPO2_RECORD_BYTES != 0) {
+            throw ProtocolException("blood-oxygen records are $SPO2_RECORD_BYTES bytes each; got ${body.size}")
+        }
+        val out = ArrayList<Spo2Reading>()
+        var off = 0
+        while (off < body.size) {
+            val percent = u8(body, off)
+            if (percent in 1..100) out += Spo2Reading(percent, watchEpochToLocalMs(leLong(body, off + 1, 4)))
+            off += SPO2_RECORD_BYTES
+        }
+        return out
+    }
+
+    /** A 0x6B notification: one byte, the percent. 0 means the sensor produced no reading. */
+    fun spo2Live(p: ByteArray): Int? {
+        if (p.isEmpty()) return null
+        return u8(p, 0).takeIf { it in 1..100 }
+    }
+
+    /**
+     * 0xB9 stress records: [0x11, 0x02, a byte the vendor SDK does not read, (score, u32 LE watch
+     * seconds)...]. Scores are 1..100; 0 means no reading at that time.
+     */
+    fun stressRecords(p: ByteArray): List<StressReading> {
+        need(p, STRESS_HEADER_BYTES, "stress records")
+        if (u8(p, 0) != Protocol.STRESS_REPLY_GROUP || u8(p, 1) != Protocol.STRESS_RECORDS_SUBCOMMAND) {
+            throw ProtocolException("not a stress-records reply: ${u8(p, 0)} ${u8(p, 1)}")
+        }
+        val body = p.copyOfRange(STRESS_HEADER_BYTES, p.size)
+        if (body.size % STRESS_RECORD_BYTES != 0) {
+            throw ProtocolException("stress records are $STRESS_RECORD_BYTES bytes each; got ${body.size}")
+        }
+        val out = ArrayList<StressReading>()
+        var off = 0
+        while (off < body.size) {
+            val score = u8(body, off)
+            if (score in 1..100) out += StressReading(score, watchEpochToLocalMs(leLong(body, off + 1, 4)))
+            off += STRESS_RECORD_BYTES
+        }
+        return out
+    }
+
+    /** 0xB9 stress day series: [0x11, 0x03, daysAgo, values...], one value per 30 minutes from midnight. */
+    fun stressDay(p: ByteArray): StressDay {
+        need(p, STRESS_HEADER_BYTES, "stress day")
+        if (u8(p, 0) != Protocol.STRESS_REPLY_GROUP || u8(p, 1) != Protocol.STRESS_DAY_SUBCOMMAND) {
+            throw ProtocolException("not a stress-day reply: ${u8(p, 0)} ${u8(p, 1)}")
+        }
+        return StressDay(u8(p, 2), p.drop(STRESS_HEADER_BYTES).map { it.toInt() and 0xFF })
+    }
+
+    /** 0xB9 stress support reply: [0x11, 0x04, flag]. Null when it is not that reply. */
+    fun stressSupport(p: ByteArray): Boolean? {
+        if (p.size < STRESS_HEADER_BYTES) return null
+        if (u8(p, 0) != Protocol.STRESS_REPLY_GROUP || u8(p, 1) != Protocol.STRESS_SUPPORT_SUBCOMMAND) return null
+        return u8(p, 2) > 0
+    }
+
+    /** A 0xB9 stress measurement reply: [0x11, 0x00, score]. 0 means the band produced no reading. */
+    fun stressMeasure(p: ByteArray): Int? {
+        if (p.size < STRESS_HEADER_BYTES) return null
+        if (u8(p, 0) != Protocol.STRESS_REPLY_GROUP || u8(p, 1) != Protocol.STRESS_MEASURE_SUBCOMMAND) return null
+        return u8(p, 2).takeIf { it in 1..100 }
+    }
 
     /** Fold one raw setting reply into [WatchSettings], keeping the old value when decoding fails. */
     fun applySetting(s: WatchSettings, command: Int, p: ByteArray): WatchSettings = runCatching {

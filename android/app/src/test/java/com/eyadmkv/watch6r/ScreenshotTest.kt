@@ -36,6 +36,10 @@ class ScreenshotTest {
         for (i in 0..12) db.addBattery(now - (12 - i) * 86_400L / 3, 100 - i * 3)
         db.putSleep(today, listOf(SleepStage(1, "light", 23, 10), SleepStage(2, "restful", 0, 30), SleepStage(3, "rem", 2, 5), SleepStage(1, "light", 3, 20), SleepStage(0, "sober", 6, 40)))
         db.putWorkouts(listOf(Workout(1764000000, 1764003600, 3500, 1, 1, "run", 4200, 3100, 210)))
+        // Step 7: a few readings, so the cards that only appear when the band answers appear here.
+        val morning = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + 8 * 3_600_000
+        db.putSpo2(listOf(Spo2Reading(97, morning), Spo2Reading(95, morning + 2 * 3_600_000), Spo2Reading(98, morning + 4 * 3_600_000)))
+        db.putStress(listOf(StressReading(41, morning + 3_600_000), StressReading(57, morning + 5 * 3_600_000)))
     }
 
     private fun shot(activity: android.app.Activity, name: String) {
@@ -74,6 +78,14 @@ class ScreenshotTest {
         return found
     }
 
+    /** The visible screen's ScrollView: every tab has one, and the hidden ones cannot be scrolled. */
+    private fun findScroll(v: View): android.widget.ScrollView? {
+        if (v.visibility != View.VISIBLE) return null
+        if (v is android.widget.ScrollView) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findScroll(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
     private fun findByTag(v: View, tag: String): View? {
         if (v.tag == tag) return v
         if (v is ViewGroup) for (i in 0 until v.childCount) findByTag(v.getChildAt(i), tag)?.let { return it }
@@ -96,6 +108,14 @@ class ScreenshotTest {
                 lastPushAtMs = AppState.now() - 12_000, lastPushOk = true,
             )
         }
+        // Diagnostics: two reads the band answers and two it has never answered, as they would read
+        // on a phone that has been syncing for a few days.
+        val today = LocalDate.now(ZoneId.systemDefault())
+        Config.noteAsk(ctx, VitalRead.SPO2, today.minusDays(2), 3)
+        Config.noteAsk(ctx, VitalRead.STRESS, today.minusDays(1), 2)
+        Config.noteAsk(ctx, VitalRead.SLEEP, today, 0)
+        repeat(3) { Config.noteAsk(ctx, VitalRead.SLEEP, today.minusDays((3 - it).toLong()), 0) }
+        Config.noteAsk(ctx, VitalRead.WORKOUTS, today, 0)
         Status.set("connected")
         // Renders are still frames: with the system animator off, every screen is placed at once
         // instead of being caught mid-slide.
@@ -110,10 +130,29 @@ class ScreenshotTest {
             findText(a.window.decorView, t)!!.performClick()
             shadowOf(android.os.Looper.getMainLooper()).idle()
             shot(a, "${i + 1}-${t.lowercase()}-light")
+            // Today runs past one screen once the band answers any of step 7's four reads: a second
+            // frame scrolled to the bottom shows the cards that appear only with real data.
+            if (t == "Today") {
+                val scroll = findScroll(a.window.decorView)!!
+                scroll.scrollTo(0, scroll.getChildAt(0).height)
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                shot(a, "1b-today-light-bottom")
+                scroll.scrollTo(0, 0)
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+            }
         }
         findByTag(a.window.decorView, "gear")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(a, "4-settings-light")
+        // The Diagnostics card sits at the bottom of Settings: it is where a read the band never
+        // answers is named, so the render set has to show it.
+        findScroll(a.window.decorView)?.let { s ->
+            s.scrollTo(0, s.getChildAt(0).height)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            shot(a, "4b-settings-light-bottom")
+            s.scrollTo(0, 0)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
         findByTag(a.window.decorView, "back")?.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         findByTag(a.window.decorView, "tab-2")!!.performClick()
@@ -137,6 +176,13 @@ class ScreenshotTest {
         val r = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(r, "8-today-ar")
+        findScroll(r.window.decorView)?.let { s ->
+            s.scrollTo(0, s.getChildAt(0).height)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            shot(r, "8b-today-ar-bottom")
+            s.scrollTo(0, 0)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
         // The Watch tab carries the days-left line, where an Arabic day count shows
         // both its plural and its digit order.
         findByTag(r.window.decorView, "tab-2")!!.performClick()

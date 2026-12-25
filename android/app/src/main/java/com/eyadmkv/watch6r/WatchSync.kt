@@ -8,8 +8,9 @@ import java.time.ZoneId
 /**
  * One full read of everything the Python bridge reads after connecting (watch_manager snapshot):
  * battery, device info, step goal, settings, yesterday's activity, hourly steps, 5-minute heart-rate
- * history, sleep, workouts and alarms. Each step is independent: a command the watch does not answer
- * (sleep, alarms and workouts have never returned data on the author's watch) is skipped, never fatal.
+ * history, sleep, workouts, blood oxygen, stress and alarms. Each step is independent: a command the
+ * watch does not answer is skipped, never fatal, and the four step-7 reads back off to once a day
+ * while they have never answered (see [VitalsBackoff]).
  */
 class WatchSync(
     private val link: GattLink,
@@ -75,22 +76,62 @@ class WatchSync(
             }
             if (blocks.isNotEmpty()) AppState.update { it.copy(hrBlocks = blocks) }
 
-            // The band has never answered the sleep query. Ask on every sync while it answers,
-            // then once a day, so a sync is not two wasted round trips per connection.
-            if (Config.sleepDue(ctx)) {
-                var gotSleep = false
+            // Step 7: four questions, not four cards. Each is asked on the first sync of a day until
+            // the band answers, then on every sync; a card appears only when a real value came back.
+            // The refusals are named in Diagnostics, where a person can find them.
+            if (Config.due(ctx, VitalRead.SLEEP, today)) {
+                var stages = 0
                 step("sleep today") { session.query(50, timeoutMs = 4_000)?.let { Decoders.sleepStages(it) } }?.let { st ->
-                    gotSleep = true
-                    db.putSleep(today, st); AppState.update { it.copy(sleepToday = st) }
+                    stages += st.size
+                    if (st.isNotEmpty()) { db.putSleep(today, st); AppState.update { it.copy(sleepToday = st) } }
                 }
                 step("sleep yesterday") { session.query(51, byteArrayOf(3), 4_000)?.let { Decoders.pastSleep(it, 3) } }?.let { st ->
-                    gotSleep = true
-                    db.putSleep(today.minusDays(1), st); AppState.update { it.copy(sleepYesterday = st) }
+                    stages += st.size
+                    if (st.isNotEmpty()) { db.putSleep(today.minusDays(1), st); AppState.update { it.copy(sleepYesterday = st) } }
                 }
-                Config.noteSleepAsk(ctx, System.currentTimeMillis(), gotSleep)
+                Config.noteAsk(ctx, VitalRead.SLEEP, today, stages)
+                Status.log("sleep: ${if (stages > 0) "$stages stages" else "no answer"}")
             }
-            step("workouts") { session.query(55, timeoutMs = 4_000)?.let { Decoders.workouts(it) } }?.let { w ->
-                db.putWorkouts(w); AppState.update { it.copy(workouts = db.workouts()) }
+
+            if (Config.due(ctx, VitalRead.WORKOUTS, today)) {
+                var sessions = 0
+                step("workouts") { session.query(55, timeoutMs = 4_000)?.let { Decoders.workouts(it) } }?.let { w ->
+                    sessions = w.size
+                    if (w.isNotEmpty()) { db.putWorkouts(w); AppState.update { it.copy(workouts = db.workouts()) } }
+                }
+                Config.noteAsk(ctx, VitalRead.WORKOUTS, today, sessions)
+                Status.log("workouts: ${if (sessions > 0) "$sessions sessions" else "no answer"}")
+            }
+
+            // Blood oxygen: the stored records (0xAB 02), not the sensor. 0x6B starts a measurement,
+            // which is a write this app does not do; a 0x6B result the band sends on its own is still
+            // decoded, in WatchService, and counts as an answer.
+            if (Config.due(ctx, VitalRead.SPO2, today)) {
+                var readings = 0
+                step("spo2") { session.query(Protocol.SPO2_RECORDS_COMMAND, Protocol.spo2RecordsRequest(), 4_000)?.let { Decoders.spo2Records(it) } }?.let { list ->
+                    readings = list.size
+                    if (list.isNotEmpty()) db.putSpo2(list)
+                }
+                Config.noteAsk(ctx, VitalRead.SPO2, today, readings)
+                Status.log("blood oxygen: ${if (readings > 0) "$readings readings" else "no answer"}")
+            }
+
+            // Stress: the stored records (0xB9 11 02); if that is empty, today's scheduled series
+            // (0xB9 11 03 00), one value per 30 minutes.
+            if (Config.due(ctx, VitalRead.STRESS, today)) {
+                var readings = 0
+                step("stress") { session.query(Protocol.STRESS_COMMAND, Protocol.stressRecordsRequest(), 4_000)?.let { Decoders.stressRecords(it) } }?.let { list ->
+                    readings = list.size
+                    if (list.isNotEmpty()) db.putStress(list)
+                }
+                if (readings == 0) {
+                    step("stress today") { session.query(Protocol.STRESS_COMMAND, Protocol.stressDayRequest(0), 4_000)?.let { Decoders.stressDay(it) } }?.let { d ->
+                        readings = d.values.count { it in 1..100 }
+                        if (readings > 0) db.putStressDay(today, d.values)
+                    }
+                }
+                Config.noteAsk(ctx, VitalRead.STRESS, today, readings)
+                Status.log("stress: ${if (readings > 0) "$readings values" else "no answer"}")
             }
             AppState.update { it.copy(lastSyncAtMs = AppState.wallNow()) }
             Status.log("sync done")

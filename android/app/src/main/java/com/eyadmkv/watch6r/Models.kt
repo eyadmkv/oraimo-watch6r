@@ -35,3 +35,12 @@ data class WatchSettings(
     val powerSavingRaw: String? = null,
     val alarms: List<Alarm>? = null,
 )
+
+/** A blood-oxygen reading the band stored: percent, at the moment it was taken, as a phone epoch. */
+data class Spo2Reading(val percent: Int, val atMs: Long)
+
+/** A stress score the band stored, 1..100, at the moment it was taken, as a phone epoch. */
+data class StressReading(val score: Int, val atMs: Long)
+
+/** One day of scheduled stress values, one per 30 minutes from midnight. */
+data class StressDay(val daysAgo: Int, val values: List<Int>)

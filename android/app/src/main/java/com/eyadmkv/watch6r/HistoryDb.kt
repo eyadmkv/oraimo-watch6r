@@ -8,16 +8,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** Local-only history. Nothing here is ever uploaded; only the live heart rate and steps are published. */
-class HistoryDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "history.db", null, 1) {
+class HistoryDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "history.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE hr (ts INTEGER PRIMARY KEY, bpm INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE daily (day TEXT PRIMARY KEY, steps INTEGER, distance_m INTEGER, calories INTEGER, updated INTEGER)")
-        db.execSQL("CREATE TABLE battery (ts INTEGER PRIMARY KEY, pct INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE sleep (day TEXT, seq INTEGER, code INTEGER, hour INTEGER, minute INTEGER, PRIMARY KEY(day, seq))")
-        db.execSQL("CREATE TABLE workouts (start INTEGER PRIMARY KEY, end_ts INTEGER, type TEXT, steps INTEGER, distance_m INTEGER, calories INTEGER)")
+        for (sql in TABLES) db.execSQL(sql)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {}
+    /** Version 2 adds the two step-7 tables; every table before them is unchanged. */
+    override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {
+        if (o < 2) for (sql in TABLES.drop(5)) db.execSQL(sql)
+    }
 
     data class HrPoint(val ts: Long, val bpm: Int)
     data class Day(val day: LocalDate, val steps: Int, val distanceM: Int, val calories: Int)
@@ -88,18 +87,78 @@ class HistoryDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "histor
             buildList { while (it.moveToNext()) add(Workout(it.getLong(0), it.getLong(1), 0, 0, 0, it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5))) }
         }
 
+    // -- step 7: blood oxygen and stress ---------------------------------------------------------
+
+    /** Readings the band stored, keyed on the moment they were taken; a repeat replaces the old row. */
+    fun putSpo2(readings: List<Spo2Reading>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (r in readings) db.insertWithOnConflict("spo2", null, ContentValues().apply {
+                put("ts", r.atMs / 1000); put("pct", r.percent)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun spo2Since(sinceMs: Long): List<Spo2Reading> =
+        readableDatabase.rawQuery("SELECT pct,ts FROM spo2 WHERE ts>=? ORDER BY ts", arrayOf((sinceMs / 1000).toString())).use {
+            buildList { while (it.moveToNext()) add(Spo2Reading(it.getInt(0), it.getLong(1) * 1000)) }
+        }
+
+    fun putStress(readings: List<StressReading>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (r in readings) db.insertWithOnConflict("stress", null, ContentValues().apply {
+                put("ts", r.atMs / 1000); put("score", r.score)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    /** A scheduled day series: one value per 30 minutes from midnight. A 0 slot is no reading and is skipped. */
+    fun putStressDay(day: LocalDate, values: List<Int>, zone: ZoneId = ZoneId.systemDefault()) {
+        val base = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            values.forEachIndexed { i, v ->
+                if (v in 1..100) db.insertWithOnConflict("stress", null, ContentValues().apply {
+                    put("ts", (base + i * 1_800_000L) / 1000); put("score", v)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun stressSince(sinceMs: Long): List<StressReading> =
+        readableDatabase.rawQuery("SELECT score,ts FROM stress WHERE ts>=? ORDER BY ts", arrayOf((sinceMs / 1000).toString())).use {
+            buildList { while (it.moveToNext()) add(StressReading(it.getInt(0), it.getLong(1) * 1000)) }
+        }
+
     fun prune(keepDays: Int = 90, now: Long) {
         val cutoff = now - keepDays * 86_400L
-        writableDatabase.delete("hr", "ts<?", arrayOf(cutoff.toString()))
-        writableDatabase.delete("battery", "ts<?", arrayOf(cutoff.toString()))
+        for (t in listOf("hr", "battery", "spo2", "stress")) writableDatabase.delete(t, "ts<?", arrayOf(cutoff.toString()))
     }
 
     fun clearAll() {
         val db = writableDatabase
-        for (t in listOf("hr", "daily", "battery", "sleep", "workouts")) db.delete(t, null, null)
+        for (t in listOf("hr", "daily", "battery", "sleep", "workouts", "spo2", "stress")) db.delete(t, null, null)
     }
 
     companion object {
+        /** Schema in creation order: onUpgrade adds everything after the first five. */
+        private val TABLES = listOf(
+            "CREATE TABLE hr (ts INTEGER PRIMARY KEY, bpm INTEGER NOT NULL)",
+            "CREATE TABLE daily (day TEXT PRIMARY KEY, steps INTEGER, distance_m INTEGER, calories INTEGER, updated INTEGER)",
+            "CREATE TABLE battery (ts INTEGER PRIMARY KEY, pct INTEGER NOT NULL)",
+            "CREATE TABLE sleep (day TEXT, seq INTEGER, code INTEGER, hour INTEGER, minute INTEGER, PRIMARY KEY(day, seq))",
+            "CREATE TABLE workouts (start INTEGER PRIMARY KEY, end_ts INTEGER, type TEXT, steps INTEGER, distance_m INTEGER, calories INTEGER)",
+            "CREATE TABLE spo2 (ts INTEGER PRIMARY KEY, pct INTEGER NOT NULL)",
+            "CREATE TABLE stress (ts INTEGER PRIMARY KEY, score INTEGER NOT NULL)",
+        )
+
         fun today(zone: ZoneId = ZoneId.systemDefault()): LocalDate = LocalDate.now(zone)
     }
 }

@@ -66,14 +66,14 @@ class ThemeTest {
 
     @Test fun textRolesAreReadableInBothAppearances() {
         Config.setAppearance(ctx, Appearance.LIGHT); Theme.apply(ctx)
-        for (c in listOf(Colors.TEXT, Colors.TEXT2, Colors.MUTED, Colors.HEART, Colors.AMBER, Colors.ACCENT)) {
+        for (c in listOf(Colors.TEXT, Colors.TEXT2, Colors.MUTED, Colors.HEART, Colors.AMBER, Colors.ACCENT, Colors.OXYGEN, Colors.STRESS)) {
             assertTrue("light ${Integer.toHexString(c)} on card", Theme.contrast(c, Colors.CARD) >= 4.5)
             assertTrue("light ${Integer.toHexString(c)} on canvas", Theme.contrast(c, Colors.BG) >= 4.5)
         }
         assertTrue("danger label on danger fill", Theme.contrast(Colors.DANGER_TEXT, Colors.DANGER) >= 4.5)
 
         Config.setAppearance(ctx, Appearance.DARK); Theme.apply(ctx)
-        for (c in listOf(Colors.TEXT, Colors.TEXT2, Colors.MUTED, Colors.HEART, Colors.AMBER, Colors.ACCENT)) {
+        for (c in listOf(Colors.TEXT, Colors.TEXT2, Colors.MUTED, Colors.HEART, Colors.AMBER, Colors.ACCENT, Colors.OXYGEN, Colors.STRESS)) {
             assertTrue("dark ${Integer.toHexString(c)} on card", Theme.contrast(c, Colors.CARD) >= 4.5)
             assertTrue("dark ${Integer.toHexString(c)} on canvas", Theme.contrast(c, Colors.BG) >= 4.5)
         }

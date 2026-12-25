@@ -71,6 +71,10 @@ object Colors {
     /** Sleep as one colour, for a label or a total. Indigo: a meaning, not the accent. */
     val SLEEP get() = SLEEP_RAMP[0]
 
+    /** Blood oxygen and stress: their own meanings, like heart red, so they never move with the accent. */
+    var OXYGEN = 0xFF7FD3EC.toInt()
+    var STRESS = 0xFFD6A8F5.toInt()
+
     /** Secondary surface; his name for the field colour. */
     val BUTTON get() = FIELD
 
@@ -97,6 +101,7 @@ object Theme {
             Colors.HEART = 0xFFFF6F6F.toInt(); Colors.AMBER = 0xFFF5B83D.toInt()
             Colors.DANGER = 0xFF3A1F22.toInt(); Colors.DANGER_TEXT = 0xFFFF8A8A.toInt()
             Colors.SLEEP_RAMP = listOf(0xFF5B6BFF.toInt(), 0xFF7F8EFF.toInt(), 0xFFB3BCFF.toInt())
+            Colors.OXYGEN = 0xFF7FD3EC.toInt(); Colors.STRESS = 0xFFD6A8F5.toInt()
         } else {
             Colors.BG = 0xFFF2F2F4.toInt(); Colors.CARD = 0xFFFFFFFF.toInt(); Colors.FIELD = 0xFFEFF0F2.toInt()
             Colors.TRACK = 0xFFE6E6E8.toInt(); Colors.PILL = 0xFFFFFFFF.toInt(); Colors.HAIR = 0xFFE8E9EB.toInt()
@@ -106,6 +111,7 @@ object Theme {
             Colors.HEART = 0xFFC4291C.toInt(); Colors.AMBER = 0xFF855800.toInt()
             Colors.DANGER = 0xFFFBEAE8.toInt(); Colors.DANGER_TEXT = 0xFFB3261E.toInt()
             Colors.SLEEP_RAMP = listOf(0xFF3343B4.toInt(), 0xFF5A69E0.toInt(), 0xFF7C8AE8.toInt())
+            Colors.OXYGEN = 0xFF0B6280.toInt(); Colors.STRESS = 0xFF7A3E9D.toInt()
         }
         Loc.apply(ctx)
     }
