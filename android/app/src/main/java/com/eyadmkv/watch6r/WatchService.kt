@@ -95,7 +95,7 @@ class WatchService : Service() {
     }
 
     override fun onDestroy() {
-        phone.stopRinging()
+        phone.release()
         scope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
         db.close()
@@ -187,9 +187,19 @@ class WatchService : Service() {
     }
 
     /** Subscribes, runs the polling loops, and returns once the link drops. */
+    /** Hex of every unhandled packet already logged, so a repeat is silent. */
+    private val seenUnknown = java.util.Collections.synchronizedSet(HashSet<String>())
+
     private suspend fun session(link: GattLink, pub: Publisher?) = coroutineScope {
         val ws = WatchSession(link) { packet ->
-            Protocol.decodeWatchEvent(packet.raw)?.let { phone.handle(it) }
+            val event = Protocol.decodeWatchEvent(packet.raw)
+            if (event != null) phone.handle(event)
+            // A chatty link sends the same unhandled packet over and over; log each distinct
+            // one once, so the log stays readable and the first sight of a new one still shows.
+            else {
+                val hex = packet.raw.joinToString(" ") { "%02x".format(it) }
+                if (seenUnknown.add(hex)) Status.log("watch: unknown packet $hex")
+            }
         }
         session = ws
         val hr = HeartRateDriver(ws, link)

@@ -130,8 +130,8 @@ class PublishingScreen(a: Activity, u: Ui, db: HistoryDb, onBack: () -> Unit, pr
             ui.toggle(Loc.t("Keep heart-rate sensor running"), Config.keepHeartRate(act)) { Config.setKeepHeartRate(act, it) },
             ui.toggle(Loc.t("Pause heart rate when battery < 20%"), Config.hrBatteryGuard(act)) { Config.setHrBatteryGuard(act, it) },
             stepBtn,
-            ui.toggle(Loc.t("Start when phone boots"), Config.startOnBoot(act)) { Config.setStartOnBoot(act, it) },
-            ui.toggle(Loc.t("Watch buttons control phone media"), Config.mediaKeys(act)) { Config.setMediaKeys(act, it) }), ui.lp(12))
+            ui.toggle(Loc.t("Start when phone boots"), Config.startOnBoot(act)) { Config.setStartOnBoot(act, it) }), ui.lp(12))
+        addView(buttonsCard(act, ui), ui.lp(12))
     }
 
     private fun commit() {

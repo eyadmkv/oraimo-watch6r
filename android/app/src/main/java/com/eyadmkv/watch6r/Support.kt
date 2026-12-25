@@ -79,8 +79,13 @@ object Config {
     fun noteSleepAsk(c: Context, nowMs: Long, gotData: Boolean) =
         p(c).edit().putLong("sleep_asked", nowMs).putBoolean("sleep_had", gotData).apply()
 
+    /** The old "watch buttons control phone media" switch. It no longer has a toggle; it is the
+     *  fallback default for a button that has never been remapped, so a user who had it off stays off. */
     fun mediaKeys(c: Context) = p(c).getBoolean("media_keys", true)
-    fun setMediaKeys(c: Context, v: Boolean) = p(c).edit().putBoolean("media_keys", v).apply()
+
+    fun mapping(c: Context, e: Protocol.WatchEvent): Mapping =
+        Mapping.decode(p(c).getString("map_${e.name}", null), ButtonMap.default(e, mediaKeys(c)))
+    fun setMapping(c: Context, e: Protocol.WatchEvent, m: Mapping) = p(c).edit().putString("map_${e.name}", m.encode()).apply()
 }
 
 /** Everything the screens show. One immutable snapshot so the UI can never see half an update. */
