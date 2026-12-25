@@ -209,7 +209,32 @@ class WatchService : Service() {
 
     private suspend fun session(link: GattLink, pub: Publisher?) = coroutineScope {
         val ws = WatchSession(link) { packet ->
-            val event = Protocol.decodeWatchEvent(packet.raw)
+            // A blood-oxygen or stress reading the band took on its own arrives here, not as a reply
+            // to anything this app sent: 0x6B carries the percent, 0xB9 11 00 the stress score.
+            val vital = when (packet.command) {
+                Protocol.SPO2_MEASURE_COMMAND -> {
+                    val pct = Decoders.spo2Live(packet.payload)
+                    if (pct == null) {
+                        Status.log("blood oxygen: the band reported no reading")
+                    } else {
+                        db.putSpo2(listOf(Spo2Reading(pct, System.currentTimeMillis())))
+                        Config.noteReading(this@WatchService, VitalRead.SPO2)
+                        Status.log("blood oxygen: $pct% (the band measured on its own)")
+                    }
+                    true
+                }
+                Protocol.STRESS_COMMAND -> {
+                    val score = Decoders.stressMeasure(packet.payload)
+                    if (score == null) false else {
+                        db.putStress(listOf(StressReading(score, System.currentTimeMillis())))
+                        Config.noteReading(this@WatchService, VitalRead.STRESS)
+                        Status.log("stress: $score (the band measured on its own)")
+                        true
+                    }
+                }
+                else -> false
+            }
+            val event = if (vital) null else Protocol.decodeWatchEvent(packet.raw)
             if (event != null) {
                 // Timestamp every 0x67 transport frame and log the gap since the previous one:
                 // the double-press window has to come from a measured tap gap, not a guess.

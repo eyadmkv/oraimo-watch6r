@@ -10,6 +10,7 @@ Status as of 2026-12-02 (Android app rewritten; Python/bridge/extension unchange
 - [x] Battery, step goal, device info and settings, yesterday's activity, hourly steps, heart-rate history, sleep, workouts, alarms
 - [x] Send text, find my watch (text ping), find my phone, watch media buttons, goal/battery/disconnect alerts, start on boot
 - [x] Clock sync on every connection (`0x31`) so a band that was off does not stamp records with a stale date
+- [x] Step 7: blood oxygen (`0xAB 02`), stress (`0xB9 11 02`/`11 03`), sleep and workouts, each asked once a day until the band answers, a card only when real data comes back, and one Diagnostics line per read saying whether the band has ever answered it
 - [ ] Confirm on hardware that the clock write takes: band screen right after connecting, and a workout/sleep recorded afterwards dated correctly
 - [x] Publisher payload parity with `bridge/public_publisher.py` (unit-tested against Python-generated values)
 - [ ] Verify on the real watch: FEE3 queries from the phone, the media/find-phone events, 5-minute heart-rate history day mapping

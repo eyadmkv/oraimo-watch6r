@@ -39,6 +39,15 @@ object Loc {
         else -> "$n يومًا"
     }
 
+    /** A count of times as a phrase, so 1 never reads as "1 times". */
+    fun times(n: Int): String = when {
+        lang != AR -> if (n == 1) "once" else "$n times"
+        n == 1 -> "مرة واحدة"
+        n == 2 -> "مرتين"
+        n in 3..10 -> "$n مرات"
+        else -> "$n مرة"
+    }
+
     /** Arabic for the strings the app shows. Keys are the English text, placeholders included. */
     private val ar = mapOf(
         // tabs and titles
@@ -89,6 +98,22 @@ object Loc {
         "%d s ago" to "قبل %d ث",
         "%d min ago" to "قبل %d د",
         "%d h ago" to "قبل %d س",
+
+        // step 7: what the band does and does not answer
+        "Blood oxygen" to "الأكسجين في الدم",
+        "Stress" to "التوتر",
+        "%d%%" to "%d%%",
+        "Lowest %d%% today" to "أدنى %d%% اليوم",
+        "measured %s" to "قياس %s",
+        "Low" to "منخفض",
+        "Normal" to "طبيعي",
+        "High" to "مرتفع",
+        "Very high" to "مرتفع جدًا",
+        "1 workout" to "تمرين واحد",
+        "%d workouts" to "%d تمارين",
+        "%d min" to "%d د",
+        "%s: answered %s · last reading %s" to "%s: أجابت %s · آخر قراءة %s",
+        "%s: never answered · asked %s" to "%s: لم تجب أبدًا · سُئلت %s",
 
         // history
         "Everything the watch has sent, kept on this phone" to "كل ما أرسلته الساعة، محفوظ على هذا الهاتف",

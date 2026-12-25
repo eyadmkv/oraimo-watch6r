@@ -69,18 +69,54 @@ object Config {
     fun imperial(c: Context) = units(c) == UnitSystem.IMPERIAL
 
     /**
-     * Sleep backoff. The band has never answered the sleep query, so after a run of empty
-     * answers ask once a day instead of on every sync; as soon as it answers, ask every sync.
+     * Sleep, workouts, blood oxygen and stress: what the app knows about whether the band answers
+     * each one. A read that has never answered is asked once a day; one that answers is asked on
+     * every sync. See [VitalsBackoff].
      */
-    fun sleepDue(c: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val asked = p(c).getLong("sleep_asked", 0L)
-        if (asked == 0L) return true
-        if (p(c).getBoolean("sleep_had", false)) return true
-        return nowMs - asked >= 86_400_000L
+    fun ask(c: Context, vital: VitalRead): AskState {
+        val prefs = p(c)
+        if (vital == VitalRead.SLEEP && !prefs.contains("ask_sleep_n")) migrateSleep(prefs)
+        return AskState(
+            askedDay = prefs.getString("ask_${vital.key}_day", null),
+            askedCount = prefs.getInt("ask_${vital.key}_n", 0),
+            answers = prefs.getInt("ask_${vital.key}_answers", 0),
+            lastAnswerMs = prefs.getLong("ask_${vital.key}_last", 0L),
+        )
     }
 
-    fun noteSleepAsk(c: Context, nowMs: Long, gotData: Boolean) =
-        p(c).edit().putLong("sleep_asked", nowMs).putBoolean("sleep_had", gotData).apply()
+    /** Record one ask. [readings] is how many real values came back; 0 means the band did not answer. */
+    fun noteAsk(c: Context, vital: VitalRead, today: LocalDate, readings: Int) {
+        val old = ask(c, vital)
+        p(c).edit()
+            .putString("ask_${vital.key}_day", today.toString())
+            .putInt("ask_${vital.key}_n", old.askedCount + 1)
+            .putInt("ask_${vital.key}_answers", old.answers + if (readings > 0) 1 else 0)
+            .putLong("ask_${vital.key}_last", if (readings > 0) System.currentTimeMillis() else old.lastAnswerMs)
+            .apply()
+    }
+
+    /** A reading that arrived without the app asking, because the band measured on its own. */
+    fun noteReading(c: Context, vital: VitalRead) {
+        val old = ask(c, vital)
+        p(c).edit()
+            .putInt("ask_${vital.key}_answers", old.answers + 1)
+            .putLong("ask_${vital.key}_last", System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Whether this read is due on this sync: first sync of the day, or any sync once it has answered. */
+    fun due(c: Context, vital: VitalRead, today: LocalDate): Boolean = VitalsBackoff.due(ask(c, vital), today)
+
+    /** The old sleep keys become the new record, so a phone that has been running does not start over. */
+    private fun migrateSleep(prefs: android.content.SharedPreferences) {
+        val asked = prefs.getLong("sleep_asked", 0L)
+        if (asked <= 0L) return
+        val day = java.time.Instant.ofEpochMilli(asked).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        val had = prefs.getBoolean("sleep_had", false)
+        prefs.edit().putString("ask_sleep_day", day).putInt("ask_sleep_n", 1)
+            .putInt("ask_sleep_answers", if (had) 1 else 0)
+            .putLong("ask_sleep_last", if (had) asked else 0L).apply()
+    }
 
     /** The old "watch buttons control phone media" switch. It no longer has a toggle; it is the
      *  fallback default for a button that has never been remapped, so a user who had it off stays off. */
