@@ -49,6 +49,23 @@ class ScreenshotTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Scrolls a screen before drawing, so a restore can be compared against a known offset. */
+    private fun shotScrolled(activity: android.app.Activity, name: String, y: Int) {
+        val w = 1080; val h = 2340
+        val decor = activity.window.decorView
+        decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        decor.layout(0, 0, w, h)
+        var sv: android.widget.ScrollView? = null
+        fun find(v: View) { if (v is android.widget.ScrollView && v.height > 0) sv = v; if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i)) }
+        find(decor)
+        if (y >= 0) sv?.scrollTo(0, y)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        decor.draw(Canvas(bmp))
+        File(File("build/screenshots").apply { mkdirs() }, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("SHOT $name scrollY=" + (sv?.scrollY ?: -1))
+    }
+
     /** Last match wins: the tab bar is added after the screens, whose own titles share the same words. */
     private fun findText(v: View, text: String): TextView? {
         var found: TextView? = null
@@ -195,5 +212,23 @@ class ScreenshotTest {
         val clay = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(clay, "26-accent-clay")
+
+        // The language switch, end to end through the real save path: Settings open and scrolled,
+        // pick Arabic, and the screen must come back in Arabic at the same offset it was left at.
+        Config.setAccent(ctx, "forest")
+        Config.setLanguage(ctx, Loc.EN)
+        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val before = ctl.get()
+        findText(before.window.decorView, "Settings")?.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shotScrolled(before, "27-settings-en-before-language", 240)
+        val picked = findText(before.window.decorView, "\u0627\u0644\u0639\u0631\u0628\u064a\u0629")
+        println("LANG CLICK " + (picked != null))
+        picked?.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val after = ctl.get()
+        shotScrolled(after, "28-settings-ar-after-language", -1)
+        Config.setLanguage(ctx, Loc.EN)
     }
 }

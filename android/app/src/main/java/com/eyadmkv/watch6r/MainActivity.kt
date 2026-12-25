@@ -111,7 +111,8 @@ class MainActivity : ComponentActivity() {
         views.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
         tabs.forEachIndexed { k, t ->
             t.text = (if (k == i) "\u25CF " else "") + screens[k].title
-            t.setTextColor(if (k == i) Colors.GREEN else Colors.MUTED)
+            // The active tab is the accent, never the steps green: green is a meaning, a tab is not.
+            t.setTextColor(if (k == i) Colors.ACCENT else Colors.MUTED)
             t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         screens[i].render(AppState.data.value)
