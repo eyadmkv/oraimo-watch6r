@@ -164,14 +164,31 @@ private fun chooseAction(act: Activity, title: String, done: (Mapping) -> Unit) 
         }.show()
 }
 
+/**
+ * The app list, as a sheet with each app's real launcher icon. The icons are read off the main
+ * thread and a row never waits for one: a slow app shows its placeholder, and an app whose icon
+ * cannot be read at all still appears and can still be chosen.
+ */
 private fun chooseApp(act: Activity, done: (Mapping) -> Unit) {
     val pm = act.packageManager
     val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
         .distinctBy { it.second }.sortedBy { it.first.lowercase() }
-    AlertDialog.Builder(act).setTitle("Open which app?")
-        .setItems(apps.map { it.first }.toTypedArray()) { _, i -> done(Mapping(PhoneAction.OPEN_APP, apps[i].second)) }
-        .show()
+    val ui = Ui(act)
+    val sheet = ui.sheet(Loc.t("Open which app?"))
+    var filter = ""
+
+    fun fill() {
+        sheet.clear()
+        if (apps.size > 12) {
+            sheet.add(ui.searchField(Loc.t("Search apps")) { filter = it; fill() })
+        }
+        apps.filter { filter.isBlank() || it.first.contains(filter, ignoreCase = true) }.forEach { (label, pkg) ->
+            sheet.row(label, ui.appIcon(pkg, label)) { sheet.dismiss(); done(Mapping(PhoneAction.OPEN_APP, pkg)) }
+        }
+    }
+    fill()
+    sheet.show()
 }
 
 private fun typeLink(act: Activity, done: (Mapping) -> Unit) {
