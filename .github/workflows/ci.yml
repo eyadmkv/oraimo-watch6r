@@ -29,3 +29,36 @@ jobs:
 
       - name: Run extension API tests
         run: node --test tests/extension_api.test.js
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      # AGP 9.2.1 and Gradle 9.4.1 both need a JDK 17 or newer; the app compiles
+      # to Java 17 (android/app/build.gradle.kts).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Caches the Gradle user home between runs. The wrapper is pinned to
+      # Gradle 9.4.1 with a checksum, so the cache key follows that.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and test
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/tests
+            android/app/build/test-results
+          if-no-files-found: ignore
