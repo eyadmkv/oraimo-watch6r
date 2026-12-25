@@ -47,9 +47,10 @@ class PhoneActions(private val ctx: Context, private val scope: CoroutineScope) 
         runCatching { camera.unregisterTorchCallback(torchCallback) }
     }
 
-    fun handle(event: Protocol.WatchEvent) {
-        val m = Config.mapping(ctx, event)
-        Status.log("watch: ${ButtonMap.label(event)} -> ${m.action.label}")
+    fun handle(event: Protocol.WatchEvent, double: Boolean = false) {
+        // A double-press with no mapping of its own falls back to the single-press one.
+        val m = if (double) Config.doubleMapping(ctx, event) ?: Config.mapping(ctx, event) else Config.mapping(ctx, event)
+        Status.log("watch: ${ButtonMap.label(event)}${if (double) " (double)" else ""} -> ${m.action.label}")
         runCatching { perform(m) }.onFailure { Status.log("action failed: ${it.message}") }
     }
 
