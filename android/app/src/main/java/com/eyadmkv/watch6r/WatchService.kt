@@ -228,6 +228,9 @@ class WatchService : Service() {
             else {
                 val hex = packet.raw.joinToString(" ") { "%02x".format(it) }
                 if (seenUnknown.add(hex)) Status.log("watch: unknown packet $hex")
+                if (!Teach.feed(hex, SystemClock.elapsedRealtime())) {
+                    Taught.match(Config.taught(this@WatchService), hex)?.let { phone.handle(it) }
+                }
             }
         }
         session = ws
@@ -277,6 +280,11 @@ class WatchService : Service() {
         } finally {
             jobs.forEach { it.cancel() }
             syncer = null
+            // A teach dialog must never outlive the link: disarm it and let the screen close itself.
+            if (Teach.isArmed()) {
+                Teach.abort()
+                Status.log("watch: link dropped while teaching")
+            }
             withContext(NonCancellable) { hr.stopQuietly() } // stop the watch's sensor if we started it
         }
     }

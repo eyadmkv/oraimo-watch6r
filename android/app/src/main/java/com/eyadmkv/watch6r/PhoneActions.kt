@@ -53,6 +53,11 @@ class PhoneActions(private val ctx: Context, private val scope: CoroutineScope) 
         runCatching { perform(m) }.onFailure { Status.log("action failed: ${it.message}") }
     }
 
+    fun handle(t: Taught) {
+        Status.log("watch: ${t.name} -> ${t.mapping.action.label}")
+        runCatching { perform(t.mapping) }.onFailure { Status.log("action failed: ${it.message}") }
+    }
+
     private fun perform(m: Mapping) {
         when (m.action) {
             PhoneAction.PLAY_PAUSE -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
