@@ -24,7 +24,7 @@ fun buttonsCard(act: Activity, ui: Ui): View {
         }
         row
     }
-    return ui.card(ui.caps("Watch buttons"), *rows.toTypedArray<View>())
+    return ui.card(ui.caps(Loc.t("Watch buttons")), *rows.toTypedArray<View>())
 }
 
 private fun describe(act: Activity, m: Mapping): String = when (m.action) {
@@ -32,13 +32,13 @@ private fun describe(act: Activity, m: Mapping): String = when (m.action) {
         act.packageManager.getApplicationLabel(act.packageManager.getApplicationInfo(m.arg, 0)).toString()
     }.getOrDefault(m.arg)
     PhoneAction.WEB_LINK -> "Call " + Fmt.host(m.arg)
-    else -> m.action.label
+    else -> Loc.t(m.action.label)
 }
 
 private fun chooseAction(act: Activity, event: Protocol.WatchEvent, done: (Mapping) -> Unit) {
     val actions = PhoneAction.values()
     AlertDialog.Builder(act).setTitle(ButtonMap.label(event))
-        .setItems(actions.map { it.label }.toTypedArray()) { _, i ->
+        .setItems(actions.map { Loc.t(it.label) }.toTypedArray()) { _, i ->
             when (actions[i]) {
                 PhoneAction.OPEN_APP -> chooseApp(act, done)
                 PhoneAction.WEB_LINK -> typeLink(act, done)
@@ -52,20 +52,20 @@ private fun chooseApp(act: Activity, done: (Mapping) -> Unit) {
     val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
         .distinctBy { it.second }.sortedBy { it.first.lowercase() }
-    AlertDialog.Builder(act).setTitle("Open which app?")
+    AlertDialog.Builder(act).setTitle(Loc.t("Open which app?"))
         .setItems(apps.map { it.first }.toTypedArray()) { _, i -> done(Mapping(PhoneAction.OPEN_APP, apps[i].second)) }
         .show()
 }
 
 private fun typeLink(act: Activity, done: (Mapping) -> Unit) {
     val field = android.widget.EditText(act).apply { hint = "https://"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
-    AlertDialog.Builder(act).setTitle("Web link to call").setView(field)
-        .setPositiveButton("Save") { _, _ ->
+    AlertDialog.Builder(act).setTitle(Loc.t("Web link to call")).setView(field)
+        .setPositiveButton(Loc.t("Save")) { _, _ ->
             val url = field.text.toString().trim()
             if (ButtonMap.isValidLink(url)) done(Mapping(PhoneAction.WEB_LINK, url))
-            else android.widget.Toast.makeText(act, "Not saved. The link must start with https://", android.widget.Toast.LENGTH_LONG).show()
+            else android.widget.Toast.makeText(act, Loc.t("Not saved. The link must start with https://"), android.widget.Toast.LENGTH_LONG).show()
         }
-        .setNegativeButton("Cancel", null).show()
+        .setNegativeButton(Loc.t("Cancel"), null).show()
 }
 
 private fun askPermission(act: Activity, action: PhoneAction) {
@@ -78,6 +78,6 @@ private fun askPermission(act: Activity, action: PhoneAction) {
         else -> return
     }
     AlertDialog.Builder(act).setMessage(message)
-        .setPositiveButton("Open settings") { _, _ -> act.startActivity(intent) }
-        .setNegativeButton("Not now", null).show()
+        .setPositiveButton(Loc.t("Open settings")) { _, _ -> act.startActivity(intent) }
+        .setNegativeButton(Loc.t("Not now"), null).show()
 }

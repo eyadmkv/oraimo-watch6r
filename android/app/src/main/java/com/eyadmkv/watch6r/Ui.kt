@@ -232,6 +232,14 @@ class Swatch(ctx: Context, private val color: Int, private val selected: Boolean
 
 /** Formatting helpers (pure, so they are unit-tested). Numbers stay Western in both languages. */
 object Fmt {
+    /**
+     * Arabic month and day names with Western digits. ar-EG alone renders Arabic-Indic digits
+     * (٨٠٠٠ for 8000); the -u-nu-latn extension keeps the names and forces Latin digits, so every
+     * number on a screen agrees.
+     */
+    fun dateLocale(): java.util.Locale =
+        if (Loc.rtl) java.util.Locale.forLanguageTag("ar-EG-u-nu-latn") else java.util.Locale.getDefault()
+
     fun age(seconds: Long): String = when {
         seconds < 60 -> Loc.t("%d s ago", seconds)
         seconds < 3600 -> Loc.t("%d min ago", seconds / 60)
