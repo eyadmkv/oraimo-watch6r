@@ -208,9 +208,18 @@ class MainActivity : ComponentActivity() {
         applySystemBars()
     }
 
+    /**
+     * Top and bottom of the space the system owns. targetSdk is 35, so the window is edge to edge
+     * and this padding is what keeps the header out of the status bar and the tab bar out of the
+     * navigation bar or gesture bar. The keyboard is included in the bottom: it is not a system bar,
+     * and a field near the bottom would otherwise sit under it.
+     */
     private fun barInsets(insets: WindowInsets): Pair<Int, Int> =
-        if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars()).let { it.top to it.bottom }
-        else @Suppress("DEPRECATION") (insets.systemWindowInsetTop to insets.systemWindowInsetBottom)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            val ime = insets.getInsets(WindowInsets.Type.ime())
+            bars.top to maxOf(bars.bottom, ime.bottom)
+        } else @Suppress("DEPRECATION") (insets.systemWindowInsetTop to insets.systemWindowInsetBottom)
 
     override fun onStart() {
         super.onStart()
