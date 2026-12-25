@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -63,7 +64,13 @@ class MainActivity : ComponentActivity() {
         }
         content = FrameLayout(this)
         screens.forEach { s ->
-            val v = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(s.build().also { it.setPadding(pad, pad, pad, pad + ui.dp(8)) }) }
+            // Opaque: a screen is a surface, not a pane of glass. A pushed screen that is briefly
+            // drawn over the one it replaces must not let that one show through.
+            val v = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                setBackgroundColor(Colors.BG)
+                addView(s.build().also { it.setPadding(pad, pad, pad, pad + ui.dp(8)) })
+            }
             views += v; content.addView(v)
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -166,7 +173,13 @@ class MainActivity : ComponentActivity() {
         inn.visibility = View.VISIBLE
         inn.alpha = 1f; inn.scaleX = 1f; inn.scaleY = 1f; inn.translationX = screenWidth().toFloat() * dir
         inn.animate().translationX(0f).setDuration(dur(280)).start()
-        out.animate().alpha(0.9f).scaleX(0.96f).scaleY(0.96f).setDuration(dur(280)).start()
+        out.animate().alpha(0.9f).scaleX(0.96f).scaleY(0.96f).setDuration(dur(280)).withEndAction {
+            // The screen underneath exists for the length of the move and no longer: left visible,
+            // it shows through the pushed screen wherever that screen does not repaint. Hide it
+            // only if a later tap has not already made it current again.
+            if (current != views.indexOf(out)) { out.visibility = View.GONE }
+            out.alpha = 1f; out.scaleX = 1f; out.scaleY = 1f
+        }.start()
     }
 
     /** Back off a pushed screen: it slides away and the screen underneath comes back up to size. */
@@ -198,9 +211,28 @@ class MainActivity : ComponentActivity() {
      * change, coming back from another app - sets the icons to match the mode it is now in.
      */
     private fun applySystemBars() {
+        // The window is edge to edge (targetSdk 35), so both bars sit over the app's own background.
+        // Paint that background, and tell the system which icon colour it is standing on: the
+        // deprecated systemUiVisibility flags are ignored on an edge-to-edge window, which is why
+        // this sets the appearance through the insets controller instead.
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = if (Colors.dark) 0
-            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        run {
+            window.statusBarColor = Colors.BG
+            window.navigationBarColor = Colors.BG
+            // Three-button navigation would otherwise paint its own scrim over the app background,
+            // which follows the system rather than the theme chosen in the app.
+            window.isNavigationBarContrastEnforced = false
+        }
+        val light = !Colors.dark
+        if (Build.VERSION.SDK_INT >= 30) {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (light)
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
+        }
     }
 
     override fun onResume() {

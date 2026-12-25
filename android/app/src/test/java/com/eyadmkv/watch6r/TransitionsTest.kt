@@ -93,16 +93,21 @@ class TransitionsTest {
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
         // The Buttons screen is pushed from Watch.
         click(a, "open-buttons")
+        // During the move both are on screen: the incoming one slides over the outgoing one.
+        assertEquals(View.VISIBLE, screenViews(a)[4].visibility)
+        assertEquals(View.VISIBLE, screenViews(a)[2].visibility)
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
         val screens = screenViews(a)
         val pushed = screens[4]
         val behind = screens[2]
         assertEquals(View.VISIBLE, pushed.visibility)
         assertEquals(0f, pushed.translationX, 0.001f)
-        // Still there underneath, stepped back and dimmed, not removed.
-        assertEquals(View.VISIBLE, behind.visibility)
-        assertEquals(0.96f, behind.scaleX, 0.001f)
-        assertEquals(0.9f, behind.alpha, 0.001f)
+        // The screen underneath is there for the length of the move and no longer. It used to stay
+        // visible at 0.9 alpha and 0.96 scale, which showed through the pushed screen on a phone.
+        assertEquals(View.GONE, behind.visibility)
+        assertEquals(1f, behind.alpha, 0.001f)
+        assertEquals(1f, behind.scaleX, 0.001f)
+        assertEquals(1, screenViews(a).count { it.visibility == View.VISIBLE })
     }
 
     @Test fun removeAnimationsTurnsTheMovesOff() {
