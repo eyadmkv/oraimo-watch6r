@@ -11,8 +11,15 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -222,6 +229,48 @@ class Ui(val ctx: Context) {
         }
         return grid
     }
+
+    /**
+     * A 32 dp launcher icon for an app, with a placeholder standing in until the real one arrives.
+     * The read happens off the main thread, so a slow or broken app never holds up the list, and a
+     * package whose icon cannot be read keeps its placeholder instead of taking its row down.
+     */
+    fun appIcon(pkg: String, label: String, sizeDp: Int = 32): View {
+        val box = FrameLayout(ctx)
+        val img = ImageView(ctx)
+        val letter = text(label.trim().take(1).uppercase(), 14f, Colors.MUTED, true).apply {
+            gravity = Gravity.CENTER
+            tag = "icon-placeholder"
+        }
+        box.addView(img, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
+        box.addView(letter, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
+        img.background = rounded(Colors.FIELD, 8)
+        img.contentDescription = label
+        val ready = icons[pkg]
+        if (ready != null) { img.setImageDrawable(ready); letter.visibility = View.GONE }
+        else CoroutineScope(Dispatchers.Main).launch {
+            val d = withContext(Dispatchers.IO) { runCatching { ctx.packageManager.getApplicationIcon(pkg) }.getOrNull() }
+            if (d != null) { icons[pkg] = d; img.setImageDrawable(d); letter.visibility = View.GONE }
+        }
+        return box
+    }
+
+    /** A text field that reports every change, for filtering a list as the user types. */
+    fun searchField(hint: String, onChange: (String) -> Unit) = field(hint, "").apply {
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) { onChange(s?.toString() ?: "") }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+    }
+
+    /** A sheet that comes up from the bottom, with a title and a list of rows. */
+    fun sheet(title: String, onDismiss: () -> Unit = {}): Sheet = Sheet(ctx as android.app.Activity, this, title, onDismiss)
+
+    companion object {
+        /** Icons already read, so reopening the list is instant. */
+        private val icons = HashMap<String, android.graphics.drawable.Drawable>()
+    }
 }
 
 /** A filled circle; the selected one carries a ring with a gap so the fill still reads. */
@@ -291,4 +340,58 @@ object Fmt {
     fun steps(n: Int?): String = if (n == null) "--" else String.format(java.util.Locale.US, "%,d", n)
     fun hm(h: Int, m: Int) = String.format(java.util.Locale.US, "%02d:%02d", h, m)
     fun host(url: String): String = runCatching { java.net.URI(url).host }.getOrNull() ?: url
+}
+
+
+/**
+ * A bottom sheet: the screen dims, a card comes up from the bottom, and rows go into a scroller.
+ * One shape for the app picker, the action list and the prompts, instead of a native dialog each.
+ */
+class Sheet(private val act: android.app.Activity, private val ui: Ui, private val title: String, private val onDismiss: () -> Unit) {
+    private val dialog = android.app.Dialog(act)
+    private val rows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+    private val scroller = ScrollView(act).apply { isVerticalScrollBarEnabled = false; addView(rows) }
+    private var shown = false
+
+    fun clear() { rows.removeAllViews() }
+
+    fun add(v: View) { rows.addView(v, LinearLayout.LayoutParams(-1, -2)) }
+
+    /** One line: an optional leading view such as an app icon, a label, and a tap target. */
+    fun row(label: String, leading: View? = null, onClick: () -> Unit) {
+        val line = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = ui.dp(52)
+            setPadding(ui.dp(20), 0, ui.dp(20), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        if (leading != null) line.addView(leading, LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)).apply { marginEnd = ui.dp(14) })
+        line.addView(ui.text(label, 15f, Colors.TEXT).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        add(line)
+    }
+
+    fun show() {
+        if (shown) return
+        shown = true
+        val card = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ui.rounded(Colors.CARD, 20)
+            addView(ui.text(title, 18f, bold = true).apply { setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(8)) })
+            addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        dialog.setContentView(card)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, (act.resources.displayMetrics.heightPixels * 0.7f).toInt())
+            setGravity(Gravity.BOTTOM)
+        }
+        dialog.setOnDismissListener { onDismiss() }
+        dialog.show()
+    }
+
+    fun dismiss() { dialog.dismiss() }
 }
