@@ -38,6 +38,8 @@ sealed class Cmd {
     object RingPhone : Cmd()
     class SendText(val text: String, val icon: Int = 1) : Cmd()
     object PingWatch : Cmd()
+    /** A reading the user asked for by tapping; nothing else may start a sensor. */
+    class Measure(val vital: VitalRead) : Cmd()
 }
 
 /**
@@ -217,18 +219,34 @@ class WatchService : Service() {
                     if (pct == null) {
                         Status.log("blood oxygen: the band reported no reading")
                     } else {
-                        db.putSpo2(listOf(Spo2Reading(pct, System.currentTimeMillis())))
+                        val now = System.currentTimeMillis()
+                        db.putSpo2(listOf(Spo2Reading(pct, now)))
                         Config.noteReading(this@WatchService, VitalRead.SPO2)
-                        Status.log("blood oxygen: $pct% (the band measured on its own)")
+                        AppState.update {
+                            it.copy(
+                                measuring = null, measureFailed = null,
+                                measureValues = it.measureValues + (VitalRead.SPO2 to pct),
+                                measureValueAtMs = it.measureValueAtMs + (VitalRead.SPO2 to now),
+                            )
+                        }
+                        Status.log("blood oxygen: $pct%")
                     }
                     true
                 }
                 Protocol.STRESS_COMMAND -> {
                     val score = Decoders.stressMeasure(packet.payload)
                     if (score == null) false else {
-                        db.putStress(listOf(StressReading(score, System.currentTimeMillis())))
+                        val now = System.currentTimeMillis()
+                        db.putStress(listOf(StressReading(score, now)))
                         Config.noteReading(this@WatchService, VitalRead.STRESS)
-                        Status.log("stress: $score (the band measured on its own)")
+                        AppState.update {
+                            it.copy(
+                                measuring = null, measureFailed = null,
+                                measureValues = it.measureValues + (VitalRead.STRESS to score),
+                                measureValueAtMs = it.measureValueAtMs + (VitalRead.STRESS to now),
+                            )
+                        }
+                        Status.log("stress: $score")
                         true
                     }
                 }
@@ -401,6 +419,7 @@ class WatchService : Service() {
                         }
                         is Cmd.SendText -> sendText(cmd.text, cmd.icon)
                         Cmd.PingWatch -> sendText("Find my watch: it is here?", 1)
+                        is Cmd.Measure -> startMeasure(cmd.vital)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -410,6 +429,44 @@ class WatchService : Service() {
             }
         }
     }
+
+    /**
+     * Start one sensor, because the user tapped for that reading in this moment. There is no automatic
+     * caller: a sync never comes through here. The band reports once when it is done; if nothing comes
+     * back inside the read's window the UI says so instead of spinning.
+     */
+    private fun startMeasure(vital: VitalRead) {
+        val ws = session
+        if (ws == null) { Status.log("${vital.label()}: the watch is not connected"); return }
+        if (AppState.data.value.measuring != null) { Status.log("a reading is already running"); return }
+        val packet = when (vital) {
+            VitalRead.SPO2 -> Protocol.buildPacket(Protocol.SPO2_MEASURE_COMMAND, Protocol.spo2MeasureRequest())
+            VitalRead.STRESS -> Protocol.buildPacket(Protocol.STRESS_COMMAND, Protocol.stressMeasureRequest())
+            else -> return
+        }
+        AppState.update {
+            it.copy(measuring = vital, measureStartedAtMs = System.currentTimeMillis(), measureFailed = null)
+        }
+        measureJob?.cancel()
+        measureJob = scope.launch {
+            try {
+                ws.write(packet)
+                Status.log("${vital.label()}: asked the watch for a reading")
+                delay(vital.timeoutMs)
+                if (AppState.data.value.measuring == vital) {
+                    AppState.update { it.copy(measuring = null, measureFailed = vital) }
+                    Status.log("${vital.label()}: the watch did not answer within ${vital.timeoutMs / 1000} s")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppState.update { it.copy(measuring = null, measureFailed = vital) }
+                Status.log("${vital.label()}: the reading did not start (${e.message ?: e.javaClass.simpleName})")
+            }
+        }
+    }
+
+    @Volatile private var measureJob: Job? = null
 
     private suspend fun sendText(text: String, icon: Int) {
         val ws = session

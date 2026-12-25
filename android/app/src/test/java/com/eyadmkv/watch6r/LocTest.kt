@@ -51,6 +51,21 @@ class LocTest {
         assertEquals("--", Fmt.distance(null, true))
     }
 
+    @Test fun everySleepStageAndWorkoutTypeHasArabic() {
+        Loc.lang = Loc.AR
+        for (stage in listOf("sober", "light", "restful", "rem")) {
+            val v = Loc.sleepStage(stage)
+            assertNotEquals("still English: $stage", stage, v)
+            assertTrue("Latin letters left in $stage: $v", v.none { it in 'a'..'z' || it in 'A'..'Z' })
+        }
+        for (type in Decoders.WORKOUT_TYPES) {
+            val v = Loc.workout(type)
+            assertNotEquals("still English: $type", type, v)
+            assertTrue("Latin letters left in $type: $v", v.none { it in 'a'..'z' || it in 'A'..'Z' })
+        }
+        assertTrue("unknown type", Loc.workout("unknown (99)").none { it in 'a'..'z' || it in 'A'..'Z' })
+    }
+
     @Test fun anUnknownStringStillShows() {
         Loc.lang = Loc.AR
         assertEquals("something nobody translated", Loc.t("something nobody translated"))

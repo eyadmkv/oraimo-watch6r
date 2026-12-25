@@ -7,8 +7,12 @@ import java.time.LocalDate
  * each. Steps, heart rate and battery come back every time; these four may never come back at all,
  * so each one is a question with an answer, not a card with a placeholder.
  */
-enum class VitalRead(val key: String) {
-    SPO2("spo2"), STRESS("stress"), SLEEP("sleep"), WORKOUTS("workouts");
+enum class VitalRead(val key: String, val timeoutMs: Long) {
+    /** The band measures for about 75 s and then reports once; two minutes is the window before "no answer". */
+    SPO2("spo2", 120_000),
+    STRESS("stress", 60_000),
+    SLEEP("sleep", 0),
+    WORKOUTS("workouts", 0);
 
     /** The name a person reads in Diagnostics. */
     fun label(): String = when (this) {

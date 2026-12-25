@@ -60,6 +60,12 @@ class VitalsTest {
         assertTrue(Protocol.replyMustMatchFirstByte(Protocol.STRESS_COMMAND))
     }
 
+    @Test fun theTwoManualMeasurementFramesAreTheDocumentedOnes() {
+        // 0x6B 00 starts the SpO2 sensor; 0xB9 01 00 00 starts the stress sensor.
+        assertEquals("FEEA20066B00", hexOf(Protocol.buildPacket(Protocol.SPO2_MEASURE_COMMAND, Protocol.spo2MeasureRequest())))
+        assertEquals("FEEA2008B9010000", hexOf(Protocol.buildPacket(Protocol.STRESS_COMMAND, Protocol.stressMeasureRequest())))
+    }
+
     // -- blood oxygen ----------------------------------------------------------------------------
 
     @Test fun readsSpo2Records() {
