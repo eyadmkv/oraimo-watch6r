@@ -161,6 +161,24 @@ class ScreenshotTest {
         AppState.data.value = beforeReading
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
 
+        // The bottom of the Watch screen, scrolled fully: the check is whether the last card
+        // clears the tab bar or runs under it.
+        findScroll(a.window.decorView)?.let { sc ->
+            // The cards are rebuilt on a state change, so force a layout pass before scrolling:
+            // otherwise scrollTo clamps against the previous child height and the shot lies.
+            val decor = a.window.decorView
+            decor.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY),
+            )
+            decor.layout(0, 0, 1080, 2340)
+            sc.scrollTo(0, sc.getChildAt(0).height)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            shot(a, "3e-watch-end")
+            sc.scrollTo(0, 0)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+
         // The gear is the fourth tab now, not a pill in the Today header.
         findByTag(a.window.decorView, "tab-3")!!.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -171,6 +189,7 @@ class ScreenshotTest {
             s.scrollTo(0, s.getChildAt(0).height)
             shadowOf(android.os.Looper.getMainLooper()).idle()
             shot(a, "4b-settings-light-bottom")
+            shot(a, "4c-settings-end")
             s.scrollTo(0, 0)
             shadowOf(android.os.Looper.getMainLooper()).idle()
         }
