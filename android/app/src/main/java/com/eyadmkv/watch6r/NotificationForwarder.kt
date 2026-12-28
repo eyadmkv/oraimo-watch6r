@@ -10,19 +10,36 @@ import android.service.notification.StatusBarNotification
 
 /**
  * The one line the band can show for a phone notification. The band's message payload is printable
- * ASCII of at most [Protocol.MAX_MESSAGE_BYTES] bytes, so everything else is dropped here instead of
- * being sent and refused: a title with no Latin letters left in it sends the app name alone.
+ * ASCII of at most [Protocol.MAX_MESSAGE_BYTES] bytes, so the title is transliterated from Arabic
+ * to Latin first ([Translit]) and everything left over that the band cannot show is dropped here.
+ * The app name is sent as the system gives it: an app whose own name is not Latin still falls back
+ * to "Phone".
  */
 object NotifyText {
     fun format(app: String, title: String, limit: Int = Protocol.MAX_MESSAGE_BYTES): String {
         val name = ascii(app).ifBlank { "Phone" }
         if (name.length >= limit) return name.take(limit)
-        val rest = ascii(title)
+        val rest = latin(title)
         if (rest.isBlank()) return name
-        val room = limit - name.length - 2 // ": " between the name and the title
+        val room = limit - name.length - 2 // ": " between the app name and the title
         if (room <= 4) return name
-        val body = if (rest.length <= room) rest else rest.take(room - 3).trimEnd() + "..."
+        val body = if (rest.length <= room) rest else cut(rest, room)
         return "$name: $body"
+    }
+
+    /** A title as the band can show it: Arabic becomes Latin, then only printable ASCII survives. */
+    fun latin(s: String): String = ascii(Translit.toLatin(s))
+
+    /**
+     * Truncation that ends on a word rather than in the middle of one, as long as a word boundary
+     * keeps at least half the room. Without one it cuts hard, so a long unbroken string still fills
+     * the frame instead of being thrown away.
+     */
+    private fun cut(rest: String, room: Int): String {
+        val slice = rest.take(room - 3)
+        val space = slice.lastIndexOf(' ')
+        val body = if (space >= room / 2) slice.take(space) else slice
+        return body.trimEnd() + "..."
     }
 
     /** Printable ASCII only, runs of whitespace collapsed to one space. */
